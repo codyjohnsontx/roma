@@ -3,7 +3,8 @@ namespace Roma.Core.Days;
 /// <summary>
 /// The day rules over sections, routine items, routine checks and one-off items.
 /// A day's list is computed from these rows, so a new day needs no job: asking for today after
-/// the day starts at 4:00 AM local time (<see cref="DayClock.DayStartsAt"/>) shows fresh routine items and carries unfinished one-off items over.
+/// the day starts (<see cref="DayClock.DayStartsAt"/>) shows fresh routine items and carries
+/// unfinished one-off items over.
 /// Only today can be changed; past and future days are read-only. Sections are shared by every day.
 /// </summary>
 public sealed class Checklist
