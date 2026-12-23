@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,7 +7,7 @@ namespace Roma.Storage;
 /// <summary>The local database file, opened and migrated.</summary>
 public sealed class RomaDatabase
 {
-    private static readonly TimeSpan MigrationTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MigrationLockTimeout = TimeSpan.FromSeconds(30);
 
     private readonly DbContextOptions<RomaDbContext> _options;
     private readonly TimeProvider _time;
@@ -39,29 +40,28 @@ public sealed class RomaDatabase
     /// A file that cannot be opened or migrated is left in place, never deleted or replaced.
     /// </summary>
     /// <exception cref="RomaDatabaseException">The database cannot be opened or migrated.</exception>
-    public static RomaDatabase Open(string path, TimeProvider time)
+    public static RomaDatabase Open(string path, TimeProvider time) => Open(path, time, MigrationLockTimeout);
+
+    internal static RomaDatabase Open(string path, TimeProvider time, TimeSpan migrationLockTimeout)
     {
         try
         {
             path = Path.GetFullPath(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var database = new RomaDatabase(path, time);
-            database.Migrate();
+            database.Migrate(migrationLockTimeout);
             database.DeviceId = database.ReadOrMakeDeviceId();
             return database;
         }
         catch (Exception e) when (e is not RomaDatabaseException)
         {
-            throw new RomaDatabaseException(path, e is OperationCanceledException ? "another copy of Roma is updating it, or an earlier update was cut short" : e.Message, e);
+            throw new RomaDatabaseException(path, e.Message, e);
         }
     }
 
     public RomaDbContext CreateContext() => new(_options, DeviceId, _time);
 
-    /// <summary>Loads the checklist and keeps what is needed to save its changes.</summary>
-    public ChecklistStore LoadChecklist() => new(this, _time);
-
-    private void Migrate()
+    private void Migrate(TimeSpan lockTimeout)
     {
         using var context = CreateContext();
         if (context.Database.GetAppliedMigrations().Except(context.Database.GetMigrations()).Any())
@@ -71,10 +71,43 @@ public sealed class RomaDatabase
 
         if (context.Database.GetPendingMigrations().Any())
         {
-            // The synchronous Migrate waits forever for a migration lock that a crash left behind.
-            using var timeout = new CancellationTokenSource(MigrationTimeout);
-            Task.Run(() => context.Database.MigrateAsync(timeout.Token)).GetAwaiter().GetResult();
+            using var migrationLock = TakeMigrationLock(lockTimeout);
+            if (File.Exists(FilePath))
+            {
+                context.Database.ExecuteSql($"DROP TABLE IF EXISTS __EFMigrationsLock");
+            }
+
+            context.Database.Migrate();
         }
+    }
+
+    private FileStream TakeMigrationLock(TimeSpan timeout)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException e) when (IsHeldElsewhere(e))
+            {
+                if (waited.Elapsed >= timeout)
+                {
+                    throw new RomaDatabaseException(FilePath, "another copy of Roma is updating it", e);
+                }
+
+                Thread.Sleep(100);
+            }
+        }
+    }
+
+    private static bool IsHeldElsewhere(IOException e)
+    {
+        const int windowsSharingViolation = unchecked((int)0x80070020);
+        const int linuxWouldBlock = 11;
+        const int macWouldBlock = 35;
+        return e.HResult is windowsSharingViolation or linuxWouldBlock or macWouldBlock;
     }
 
     private Guid ReadOrMakeDeviceId()

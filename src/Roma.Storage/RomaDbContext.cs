@@ -35,6 +35,7 @@ public sealed class RomaDbContext : DbContext
     /// <summary>
     /// Adds the row, or copies its changed fields onto the stored row with the same id.
     /// The row types are immutable, so this is how a changed copy is written.
+    /// A deleted row takes the changes and stays deleted.
     /// </summary>
     public void Put(object row)
     {
@@ -48,12 +49,12 @@ public sealed class RomaDbContext : DbContext
         }
     }
 
-    /// <summary>Deletes the stored row with the same id, if there is one.</summary>
+    /// <summary>Marks the row with the same id as deleted, if there is one that is not marked yet.</summary>
     public void Delete(object row)
     {
         if (FindStored(row) is { } stored)
         {
-            Remove(stored);
+            Entry(stored).Property(SyncColumns.IsDeleted).CurrentValue = true;
         }
     }
 
@@ -125,7 +126,21 @@ public sealed class RomaDbContext : DbContext
         setup.Property(s => s.Rounds);
     }
 
-    private object? FindStored(object row) => Find(row.GetType(), Entry(row).Property("Id").CurrentValue);
+    private object? FindStored(object row) => row switch
+    {
+        Section r => FindStored(Sections, r.Id),
+        RoutineItem r => FindStored(RoutineItems, r.Id),
+        RoutineCheck r => FindStored(RoutineChecks, r.Id),
+        OneOffItem r => FindStored(OneOffItems, r.Id),
+        TimerRun r => FindStored(TimerRuns, r.Id),
+        TimeEntry r => FindStored(TimeEntries, r.Id),
+        _ => throw new ArgumentException($"{row.GetType().Name} is not a synced row.", nameof(row)),
+    };
+
+    private static T? FindStored<T>(DbSet<T> table, Guid id)
+        where T : class =>
+        table.Local.FindEntry(id)?.Entity
+        ?? table.IgnoreQueryFilters().SingleOrDefault(r => EF.Property<Guid>(r, "Id") == id);
 
     private void StampChanges()
     {

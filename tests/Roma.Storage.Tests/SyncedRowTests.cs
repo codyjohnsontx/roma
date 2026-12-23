@@ -226,6 +226,82 @@ public class SyncedRowTests : TempDatabase
     }
 
     [Fact]
+    public void Changing_a_deleted_row_records_the_change_and_keeps_it_deleted()
+    {
+        var database = Open();
+        var run = Run(database.DeviceId);
+        object[] rows = [Work, Guitar, GuitarCheck, Call, run];
+        Put(database, rows);
+        Clock.Advance(TimeSpan.FromHours(1));
+        foreach (var row in rows)
+        {
+            Delete(database, row);
+        }
+
+        var deleted = UtcNow;
+        Clock.Advance(TimeSpan.FromHours(1));
+        (object Row, string Field)[] changes =
+        [
+            (Work with { Name = "Home" }, "Name"),
+            (Guitar with { Title = "Piano" }, "Title"),
+            (GuitarCheck with { IsDone = false }, "IsDone"),
+            (Call with { Title = "Call the shop" }, "Title"),
+            (run with { State = TimerRunState.Stopped }, "State"),
+        ];
+
+        foreach (var (row, field) in changes)
+        {
+            Put(database, row);
+
+            Assert.True(Column<bool>(database, row, SyncColumns.IsDeleted));
+            Assert.Equal(UtcNow, FieldClock(database, row)[field]);
+            Assert.Equal(deleted, FieldClock(database, row)[SyncColumns.IsDeleted]);
+        }
+
+        using var context = database.CreateContext();
+        Assert.Empty(context.Sections);
+        Assert.Equal("Home", context.Sections.IgnoreQueryFilters().Single().Name);
+        Assert.False(context.RoutineChecks.IgnoreQueryFilters().Single().IsDone);
+    }
+
+    [Fact]
+    public void Deleting_and_changing_a_row_in_one_save_records_both()
+    {
+        var database = Open();
+        Put(database, Work);
+        Clock.Advance(TimeSpan.FromHours(1));
+
+        using (var context = database.CreateContext())
+        {
+            context.Delete(Work);
+            context.Put(Work with { Name = "Home" });
+            context.SaveChanges();
+        }
+
+        Assert.Equal("Home", Column<string>(database, Work, "Name"));
+        Assert.True(Column<bool>(database, Work, SyncColumns.IsDeleted));
+        Assert.Equal(UtcNow, FieldClock(database, Work)["Name"]);
+        Assert.Equal(UtcNow, FieldClock(database, Work)[SyncColumns.IsDeleted]);
+    }
+
+    [Fact]
+    public void Deleting_a_deleted_row_again_leaves_it_alone()
+    {
+        var database = Open();
+        Put(database, Work);
+        Delete(database, Work);
+        var before = FieldClock(database, Work);
+        var other = Guid.NewGuid();
+        Sql($"UPDATE Section SET DeviceId = '{other.ToString().ToUpperInvariant()}'");
+        Clock.Advance(TimeSpan.FromHours(1));
+
+        Delete(database, Work);
+
+        Assert.Equal(before, FieldClock(database, Work));
+        Assert.Equal(other, Column<Guid>(database, Work, SyncColumns.DeviceId));
+    }
+
+    [Fact]
     public async Task Saving_asynchronously_stamps_too()
     {
         var database = Open();
