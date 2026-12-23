@@ -1,0 +1,11 @@
+<Solution>
+  <!-- Roma.Mac is left out: it builds only on macOS. Build it by path there. -->
+  <Folder Name="/src/">
+    <Project Path="src/Roma.Core/Roma.Core.csproj" />
+    <Project Path="src/Roma.App/Roma.App.csproj" />
+    <Project Path="src/Roma.Desktop/Roma.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Roma.App.Tests/Roma.App.Tests.csproj" />
+  </Folder>
+</Solution>

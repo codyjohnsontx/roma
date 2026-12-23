@@ -1,0 +1,5 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Roma.App.MainWindow"
+        Title="Roma"
+        Width="480" Height="640" />
