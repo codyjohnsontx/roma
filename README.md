@@ -12,7 +12,7 @@ Today the app is an empty window titled "Roma". On macOS the window holds a temp
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`).
-- `src/Roma.App/DeviceTests` and `src/Roma.Mac/DeviceTests`: the temporary Mac notification device test. To remove it, delete both folders, `tests/Roma.App.Tests/NotificationDeviceTestPanelTests.cs`, `App.NotificationDeviceTest` and the lines that use it in `MainWindow` and the Mac `Program`.
+- `src/Roma.App/DeviceTests` and `src/Roma.Mac/DeviceTests`: the temporary Mac notification device test. To remove it, delete both folders and `tests/Roma.App.Tests/NotificationDeviceTestPanelTests.cs`; delete the `App.NotificationDeviceTest` property and change `new MainWindow(NotificationDeviceTest)` in `App.OnFrameworkInitializationCompleted` back to `new MainWindow()`; delete the `MainWindow` constructor that takes the device test; delete the device test line in the Mac `Program.Main`; and remove the `DeviceTests` `using` lines from `App.axaml.cs`, `MainWindow.axaml.cs` and the Mac `Program.cs`.
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
 ## Building it yourself

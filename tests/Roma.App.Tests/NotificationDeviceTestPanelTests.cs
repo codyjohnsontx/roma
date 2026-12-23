@@ -35,7 +35,7 @@ public class NotificationDeviceTestPanelTests
 
         Assert.Equal(1, test.Runs);
         var result = panel.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text;
-        Assert.Contains("Started.", result);
+        Assert.Contains("Run 1 started.", result);
         Assert.Contains("Permission: granted.", result);
         Assert.Contains("Notification accepted for delivery.", result);
         Assert.True(button.IsEnabled);
@@ -55,6 +55,43 @@ public class NotificationDeviceTestPanelTests
         var result = panel.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text;
         Assert.Contains("Error: InvalidOperationException: center unavailable", result);
         Assert.True(button.IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public void A_second_run_keeps_the_first_run_and_its_late_reports_listed()
+    {
+        var test = new LateReportTest();
+        var window = new MainWindow(test);
+        window.Show();
+
+        var panel = Assert.IsType<NotificationDeviceTestPanel>(window.Content);
+        var button = panel.GetVisualDescendants().OfType<Button>().Single();
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        test.FirstReport!("Delivered from run 1.");
+        Dispatcher.UIThread.RunJobs();
+
+        var lines = panel.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text!
+            .Split(Environment.NewLine)
+            .Select(line => line[10..])
+            .ToArray();
+        Assert.Equal(
+            ["Run 1 started.", "Accepted.", "Run 2 started.", "Accepted.", "Delivered from run 1."],
+            lines);
+    }
+
+    private sealed class LateReportTest : INotificationDeviceTest
+    {
+        public Action<string>? FirstReport { get; private set; }
+
+        public Task RunAsync(Action<string> report)
+        {
+            FirstReport ??= report;
+            report("Accepted.");
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeTest : INotificationDeviceTest

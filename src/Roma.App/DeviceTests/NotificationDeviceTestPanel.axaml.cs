@@ -9,6 +9,7 @@ public partial class NotificationDeviceTestPanel : UserControl
 {
     private readonly INotificationDeviceTest? _test;
     private readonly List<string> _lines = [];
+    private int _runs;
 
     // Used by the XAML loader and the designer.
     public NotificationDeviceTestPanel()
@@ -30,8 +31,10 @@ public partial class NotificationDeviceTestPanel : UserControl
         }
 
         RunButton.IsEnabled = false;
-        _lines.Clear();
-        Report("Started.");
+        // Earlier runs stay listed, so a late report (for example the
+        // notification firing) still reads in order after its own run.
+        _runs++;
+        Report($"Run {_runs} started.");
         try
         {
             await _test.RunAsync(Report);

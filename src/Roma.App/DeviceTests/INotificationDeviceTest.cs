@@ -2,10 +2,8 @@ namespace Roma.App.DeviceTests;
 
 /// <summary>
 /// Temporary device test: finds out whether this build can post system
-/// notifications. Only the Mac app provides one. Remove the DeviceTests
-/// folders, tests/Roma.App.Tests/NotificationDeviceTestPanelTests.cs, the
-/// App.NotificationDeviceTest property and its use in MainWindow and the
-/// Mac Program once the result is known.
+/// notifications. Only the Mac app provides one. Remove it once the result
+/// is known, following the removal steps in the README.
 /// </summary>
 public interface INotificationDeviceTest
 {
