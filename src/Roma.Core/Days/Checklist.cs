@@ -158,26 +158,29 @@ public sealed class Checklist
     public void SetTimerSetup(DateOnly day, ItemKind kind, Guid itemId, TimerSetup? timerSetup)
     {
         CheckEditable(day);
+        SaveTimerSetup(day, kind, itemId, timerSetup);
+    }
+
+    /// <summary>Saves the setup of an item on <paramref name="day"/>, which the caller knows is today. Returns the changed row.</summary>
+    internal object SaveTimerSetup(DateOnly day, ItemKind kind, Guid itemId, TimerSetup? timerSetup)
+    {
         if (kind == ItemKind.Routine)
         {
             var item = VisibleRoutineItem(day, itemId);
-            _routineItems[_routineItems.IndexOf(item)] = item with { TimerSetup = timerSetup };
+            return _routineItems[_routineItems.IndexOf(item)] = item with { TimerSetup = timerSetup };
         }
-        else
-        {
-            var index = VisibleOneOffIndex(day, itemId);
-            _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
-        }
+
+        var index = VisibleOneOffIndex(day, itemId);
+        return _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
     }
 
     /// <summary>
-    /// Checks an item off on the day its timer finished. That day can already be past when Roma notices late,
-    /// for example after sleep; this is the only write to a past day.
+    /// Checks an item off on <paramref name="day"/>, the day its timer was started on. That day can already be past
+    /// when the timer ran across the start of a day or Roma notices late; this is the only write to a past day.
     /// Returns the changed row, or null when the item is already done or is not on that day any more.
     /// </summary>
-    internal object? CheckOffFinished(ItemKind kind, Guid itemId, DateTime finishedAtUtc)
+    internal object? CheckOffFinished(DateOnly day, ItemKind kind, Guid itemId, DateTime finishedAtUtc)
     {
-        var day = Clock.DayAt(finishedAtUtc);
         if (kind == ItemKind.Routine)
         {
             var check = CheckFor(itemId, day);

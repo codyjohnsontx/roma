@@ -246,6 +246,27 @@ public class TimerEngineTests
         Assert.Equal(0, _engine.Current!.PausedTotalSeconds);
     }
 
+    [Theory]
+    [InlineData(-60, 20, 30)]
+    [InlineData(-15, 20, 30)]
+    [InlineData(-60, 5, 15)]
+    [InlineData(-15, 5, 15)]
+    public void An_entry_spans_its_focus_time_after_the_computer_clock_was_set_back(int clockChange, int minutesAfterResume, int focusMinutes)
+    {
+        StartGuitar(HalfHour);
+        Minutes(10);
+        _engine.Pause();
+        Minutes(clockChange);
+        _engine.Resume();
+        Minutes(minutesAfterResume);
+
+        var entry = Assert.Single(Entries(_engine.Stop()));
+
+        Assert.Equal(UtcNow, entry.EndedAtUtc);
+        Assert.Equal(UtcNow.AddMinutes(-focusMinutes), entry.StartedAtUtc);
+        Assert.Equal(focusMinutes * 60, entry.Seconds);
+    }
+
     [Fact]
     public void Pausing_after_the_end_was_missed_finishes_the_timer_instead()
     {
@@ -336,6 +357,25 @@ public class TimerEngineTests
     }
 
     [Fact]
+    public void Starting_an_item_that_the_missed_end_takes_off_today_only_catches_up()
+    {
+        LocalTime(22, 23, 0);
+        _engine.Start(ItemKind.OneOff, _call.Id, HalfHour);
+        LocalTime(23, 9, 0);
+
+        var update = _engine.Start(ItemKind.OneOff, _call.Id, TwoRounds, rememberSetup: true);
+
+        Assert.Null(_engine.Current);
+        Assert.Equal(TimerEventKind.TimerFinished, Assert.Single(update.Events).Kind);
+        Assert.Equal((Dec22, 1800, true), Entries(update).Select(e => (e.Day, e.Seconds, e.Finished)).Single());
+        Assert.Equal(TimerRunState.Finished, Assert.Single(update.Rows.OfType<TimerRun>()).State);
+        var item = Assert.Single(update.Rows.OfType<OneOffItem>());
+        Assert.Equal(Dec22, item.DoneOn);
+        Assert.Null(item.TimerSetup);
+        Assert.Equal(item, Assert.Single(_list.OneOffItems));
+    }
+
+    [Fact]
     public void Starting_an_item_that_is_not_on_today_changes_nothing()
     {
         var run = Run(StartGuitar(HalfHour));
@@ -415,18 +455,29 @@ public class TimerEngineTests
     }
 
     [Theory]
-    [InlineData(29, 22)]
-    [InlineData(30, 23)]
-    public void Time_and_check_belong_to_the_day_that_contains_the_finish(int startMinute, int expectedDay)
+    [InlineData(3, 45, 22)]
+    [InlineData(3, 59, 22)]
+    [InlineData(4, 0, 23)]
+    public void Time_and_check_belong_to_the_day_the_timer_was_started_on(int startHour, int startMinute, int expectedDay)
     {
-        // 30 minutes from 3:29 end at 3:59, still Dec 22. From 3:30 they end at 4:00, when Dec 23 starts.
-        LocalTime(23, 3, startMinute);
+        LocalTime(23, startHour, startMinute);
         StartGuitar(HalfHour);
         Minutes(30);
 
         var day = new DateOnly(2026, 12, expectedDay);
         Assert.Equal(day, Assert.Single(Entries(_engine.Tick())).Day);
         Assert.Equal(day, Assert.Single(_list.RoutineChecks).Day);
+        Assert.Equal(day == Dec23, IsDone(Dec23, _guitar.Id));
+    }
+
+    [Fact]
+    public void A_timer_stopped_after_4_AM_logs_its_time_on_the_day_it_was_started_on()
+    {
+        LocalTime(23, 3, 45);
+        StartGuitar(HalfHour);
+        Minutes(20);
+
+        Assert.Equal(Dec22, Assert.Single(Entries(_engine.Stop())).Day);
     }
 
     [Fact]
@@ -457,14 +508,14 @@ public class TimerEngineTests
     }
 
     [Fact]
-    public void Rounds_across_4_AM_log_each_round_on_its_own_day()
+    public void Rounds_across_4_AM_all_belong_to_the_day_the_timer_was_started_on()
     {
         LocalTime(23, 3, 30);
         StartGuitar(TwoRounds);
         LocalTime(23, 9, 0);
 
-        Assert.Equal([Dec22, Dec23], Entries(_engine.Tick()).Select(e => e.Day));
-        Assert.Equal(Dec23, Assert.Single(_list.RoutineChecks).Day);
+        Assert.Equal([Dec22, Dec22], Entries(_engine.Tick()).Select(e => e.Day));
+        Assert.Equal(Dec22, Assert.Single(_list.RoutineChecks).Day);
     }
 
     [Fact]

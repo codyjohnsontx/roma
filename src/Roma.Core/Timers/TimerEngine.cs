@@ -6,6 +6,7 @@ namespace Roma.Core.Timers;
 /// Runs one timer at a time for the items of a <see cref="Checklist"/>, using that list's clock.
 /// The state is a <see cref="TimerRun"/> with absolute end times, so time left never drifts. Every call first
 /// catches up on the phases that have ended by now, each at its own stored end time.
+/// A timer belongs to the day it was started on: its time and its check go there, even when it ends on a later day.
 /// The engine changes the checklist but saves nothing and alerts nobody: that is up to the caller,
 /// from the returned <see cref="TimerUpdate"/>.
 /// </summary>
@@ -55,6 +56,9 @@ public sealed class TimerEngine
 
     /// <summary>
     /// Starts a timer for an item on today's list. A timer that is still going is stopped first.
+    /// Catching up can finish an earlier timer of the same item and so take it off today's list. Then no timer
+    /// starts and the setup is not saved, but the update still has rows to save. <see cref="Current"/> tells whether
+    /// a timer started: it is null when none did.
     /// </summary>
     /// <param name="itemKind">The kind of item to time.</param>
     /// <param name="itemId">The item to time.</param>
@@ -64,24 +68,26 @@ public sealed class TimerEngine
     public TimerUpdate Start(ItemKind itemKind, Guid itemId, TimerSetup setup, bool rememberSetup = false)
     {
         // Everything that can fail comes before the first change to the current timer.
-        var today = _checklist.Today;
-        if (!_checklist.GetDay(today).Sections.SelectMany(s => s.Items).Any(i => i.Kind == itemKind && i.Id == itemId))
+        var now = _checklist.Clock.UtcNow;
+        var today = _checklist.Clock.DayAt(now);
+        if (!IsOn(today, itemKind, itemId))
         {
             throw new InvalidOperationException($"Item {itemId} is not on {today:yyyy-MM-dd}.");
         }
 
         var changes = new Changes();
-        if (rememberSetup)
+        CatchUp(now, changes);
+        if (!IsOn(today, itemKind, itemId))
         {
-            _checklist.SetTimerSetup(today, itemKind, itemId, setup);
-            changes.Rows.Add(itemKind == ItemKind.Routine
-                ? _checklist.RoutineItems.First(i => i.Id == itemId)
-                : _checklist.OneOffItems.First(i => i.Id == itemId));
+            return changes.ToUpdate();
         }
 
-        var now = _checklist.Clock.UtcNow;
-        CatchUp(now, changes);
         StopCurrent(now, changes);
+        if (rememberSetup)
+        {
+            changes.Rows.Add(_checklist.SaveTimerSetup(today, itemKind, itemId, setup));
+        }
+
         Current = new TimerRun
         {
             Id = Guid.CreateVersion7(now),
@@ -154,6 +160,11 @@ public sealed class TimerEngine
         return changes.ToUpdate();
     }
 
+    private bool IsOn(DateOnly day, ItemKind itemKind, Guid itemId) =>
+        _checklist.GetDay(day).Sections.SelectMany(s => s.Items).Any(i => i.Kind == itemKind && i.Id == itemId);
+
+    private DateOnly DayOf(TimerRun run) => _checklist.Clock.DayAt(run.StartedAtUtc);
+
     private static TimerPhase PhaseOf(TimerRun run) => TimerPhase.At(run.Setup, run.PhaseIndex);
 
     private void CatchUp(DateTime now, Changes changes)
@@ -177,7 +188,7 @@ public sealed class TimerEngine
             if (phase.IsLast)
             {
                 run = run with { State = TimerRunState.Finished };
-                if (_checklist.CheckOffFinished(run.ItemKind, run.ItemId, endedAt) is { } row)
+                if (_checklist.CheckOffFinished(DayOf(run), run.ItemKind, run.ItemId, endedAt) is { } row)
                 {
                     changes.Rows.Add(row);
                 }
@@ -221,8 +232,8 @@ public sealed class TimerEngine
         Id = NameBasedGuid.ForTimeEntry(run.Id, run.PhaseIndex),
         ItemId = run.ItemId,
         ItemKind = run.ItemKind,
-        Day = _checklist.Clock.DayAt(endedAt),
-        StartedAtUtc = run.PhaseIndex == 0
+        Day = DayOf(run),
+        StartedAtUtc = run.PhaseIndex == 0 && run.StartedAtUtc <= endedAt - focused
             ? run.StartedAtUtc
             : run.PhaseEndsAtUtc - phase.Length - TimeSpan.FromSeconds(run.PausedTotalSeconds),
         EndedAtUtc = endedAt,
