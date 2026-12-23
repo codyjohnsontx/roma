@@ -21,10 +21,7 @@ public sealed class RomaDatabase
         _options = new DbContextOptionsBuilder<RomaDbContext>().UseSqlite(connection.ToString()).Options;
     }
 
-    /// <summary>
-    /// The database in the per-user app data folder: ~/Library/Application Support/Roma on a Mac,
-    /// %LOCALAPPDATA%\Roma on Windows and ~/.local/share/Roma on Linux.
-    /// </summary>
+    /// <summary>The database in the per-user app data folder. The README lists the folder for each system.</summary>
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
         "Roma",
@@ -74,6 +71,8 @@ public sealed class RomaDatabase
             using var migrationLock = TakeMigrationLock(lockTimeout);
             if (File.Exists(FilePath))
             {
+                // EF Core's own lock is a row that a crash leaves behind, and it would block every later start.
+                // Holding the file lock means no other copy is migrating, so a row found here is stale.
                 context.Database.ExecuteSql($"DROP TABLE IF EXISTS __EFMigrationsLock");
             }
 
