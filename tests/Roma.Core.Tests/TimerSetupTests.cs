@@ -43,12 +43,11 @@ public class TimerSetupTests
         Assert.Equal(600, TimerSetup.FocusRounds(600, 600, 1).BreakMinutes);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(100)]
-    public void Round_counts_are_1_to_99(int rounds)
+    [Fact]
+    public void Rounds_need_at_least_one_round()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => TimerSetup.FocusRounds(25, 5, rounds));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TimerSetup.FocusRounds(25, 5, 0));
+        Assert.Equal(1, TimerSetup.FocusRounds(25, 5, 1).Rounds);
     }
 
     [Fact]
@@ -56,15 +55,6 @@ public class TimerSetupTests
     {
         Assert.Equal(TimerSetup.FocusRounds(25, 5), TimerSetup.FocusRounds(25, 5, 4));
         Assert.NotEqual(TimerSetup.Countdown(25), TimerSetup.FocusRounds(25, 5, 1));
-    }
-
-    [Fact]
-    public void Stored_values_rebuild_the_same_setup()
-    {
-        Assert.Equal(TimerSetup.Countdown(45), TimerSetup.FromValues(TimerKind.Countdown, 45, 0, 1));
-        Assert.Equal(TimerSetup.FocusRounds(25, 5, 3), TimerSetup.FromValues(TimerKind.Rounds, 25, 5, 3));
-        Assert.Throws<ArgumentException>(() => TimerSetup.FromValues(TimerKind.Countdown, 45, 5, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => TimerSetup.FromValues(TimerKind.Rounds, 25, 0, 4));
     }
 
     [Fact]

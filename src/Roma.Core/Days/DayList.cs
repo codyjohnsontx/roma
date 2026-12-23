@@ -1,6 +1,6 @@
 namespace Roma.Core.Days;
 
-/// <summary>What one day's list shows. Past days are read-only.</summary>
+/// <summary>What one day's list shows. Every day except today is read-only.</summary>
 public sealed record DayList(DateOnly Day, bool IsReadOnly, IReadOnlyList<DaySection> Sections)
 {
     public int DoneCount => Sections.Sum(s => s.DoneCount);
@@ -22,7 +22,7 @@ public sealed record DayItem(ItemKind Kind, Guid Id, string Title, int SortOrder
 }
 
 public sealed class DayIsReadOnlyException(DateOnly day)
-    : InvalidOperationException($"{day:yyyy-MM-dd} is a past day and is read-only.")
+    : InvalidOperationException($"{day:yyyy-MM-dd} is read-only. Only today can be changed.")
 {
     public DateOnly Day { get; } = day;
 }

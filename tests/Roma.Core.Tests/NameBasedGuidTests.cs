@@ -22,9 +22,8 @@ public class NameBasedGuidTests
 
         var id = RoutineCheck.IdFor(itemId, day);
 
-        Assert.Equal(id, RoutineCheck.IdFor(itemId, day));
         Assert.Equal(5, id.Version);
-        Assert.Equal(NameBasedGuid.Create(NameBasedGuid.RoutineCheckNamespace, "0b9f0f4e-6a3c-4d7e-8e2a-1f5c3b7d9a10/2026-12-22"), id);
+        Assert.Equal(new Guid("87103f94-e99c-5078-83fb-89ae4641d7d9"), id);
     }
 
     [Fact]

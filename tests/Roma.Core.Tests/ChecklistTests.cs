@@ -216,39 +216,48 @@ public class ChecklistTests
     }
 
     [Fact]
-    public void Stopping_a_routine_item_on_its_first_day_deletes_it()
+    public void Stopping_a_routine_item_on_its_first_day_hides_it_on_every_day()
     {
         var guitar = _list.AddRoutineItem(Dec22, _work.Id, "Guitar");
         _list.SetDone(Dec22, ItemKind.Routine, guitar.Id, true);
 
         _list.StopRepeating(Dec22, guitar.Id);
 
-        Assert.Empty(_list.RoutineItems);
-        Assert.Empty(_list.RoutineChecks);
+        Assert.Equal(Dec22.AddDays(-1), Assert.Single(_list.RoutineItems).EndsOn);
+        Assert.False(Shows(_list.GetDay(Dec22.AddDays(-1)), guitar.Id));
         Assert.False(Shows(_list.GetToday(), guitar.Id));
+        Assert.False(Shows(_list.GetDay(Dec23), guitar.Id));
     }
 
-    [Fact]
-    public void Past_days_are_read_only()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void Past_and_future_days_are_read_only(int daysFromToday)
     {
-        var guitar = _list.AddRoutineItem(Dec22, _work.Id, "Guitar");
-        var call = _list.AddOneOffItem(Dec22, _work.Id, "Call the bank");
+        var guitar = _list.AddRoutineItem(Dec22, _work.Id, "Guitar", TimerSetup.Countdown(30));
+        var call = _list.AddOneOffItem(Dec22, _work.Id, "Call the bank", TimerSetup.Countdown(15));
         NextDay();
+        var day = Dec23.AddDays(daysFromToday);
 
-        var past = _list.GetDay(Dec22);
-        Assert.True(past.IsReadOnly);
+        var shown = _list.GetDay(day);
+        Assert.True(shown.IsReadOnly);
+        Assert.True(Shows(shown, guitar.Id));
+        Assert.True(Shows(shown, call.Id));
         Assert.False(_list.GetToday().IsReadOnly);
 
-        Assert.Throws<DayIsReadOnlyException>(() => _list.SetDone(Dec22, ItemKind.Routine, guitar.Id, true));
-        Assert.Throws<DayIsReadOnlyException>(() => _list.SetDone(Dec22, ItemKind.OneOff, call.Id, true));
-        Assert.Throws<DayIsReadOnlyException>(() => _list.AddRoutineItem(Dec22, _work.Id, "Late"));
-        Assert.Throws<DayIsReadOnlyException>(() => _list.AddOneOffItem(Dec22, _work.Id, "Late"));
-        Assert.Throws<DayIsReadOnlyException>(() => _list.DeleteOneOffItem(Dec22, call.Id));
-        Assert.Throws<DayIsReadOnlyException>(() => _list.RemoveRoutineItemFromDay(Dec22, guitar.Id));
-        Assert.Throws<DayIsReadOnlyException>(() => _list.StopRepeating(Dec22, guitar.Id));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.SetDone(day, ItemKind.Routine, guitar.Id, true));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.SetDone(day, ItemKind.OneOff, call.Id, true));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.AddRoutineItem(day, _work.Id, "New"));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.AddOneOffItem(day, _work.Id, "New"));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.DeleteOneOffItem(day, call.Id));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.RemoveRoutineItemFromDay(day, guitar.Id));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.StopRepeating(day, guitar.Id));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.SetTimerSetup(day, ItemKind.Routine, guitar.Id, null));
+        Assert.Throws<DayIsReadOnlyException>(() => _list.SetTimerSetup(day, ItemKind.OneOff, call.Id, null));
 
+        Assert.Equal(guitar, Assert.Single(_list.RoutineItems));
+        Assert.Equal(call, Assert.Single(_list.OneOffItems));
         Assert.Empty(_list.RoutineChecks);
-        Assert.Null(_list.OneOffItems.Single().DoneOn);
     }
 
     [Fact]
@@ -280,6 +289,8 @@ public class ChecklistTests
         Assert.Throws<InvalidOperationException>(() => _list.SetDone(Dec24, ItemKind.OneOff, call.Id, false));
         Assert.Throws<InvalidOperationException>(() => _list.DeleteOneOffItem(Dec24, call.Id));
         Assert.Throws<InvalidOperationException>(() => _list.StopRepeating(Dec24, guitar.Id));
+        Assert.Throws<InvalidOperationException>(() => _list.SetTimerSetup(Dec24, ItemKind.Routine, guitar.Id, null));
+        Assert.Throws<InvalidOperationException>(() => _list.SetTimerSetup(Dec24, ItemKind.OneOff, call.Id, null));
     }
 
     [Fact]
@@ -380,15 +391,15 @@ public class ChecklistTests
         var guitar = _list.AddRoutineItem(Dec22, _work.Id, "Guitar", TimerSetup.Countdown(30));
         var report = _list.AddOneOffItem(Dec22, _work.Id, "Report");
 
-        _list.SetTimerSetup(ItemKind.OneOff, report.Id, TimerSetup.FocusRounds(25, 5));
+        _list.SetTimerSetup(Dec22, ItemKind.OneOff, report.Id, TimerSetup.FocusRounds(25, 5));
         NextDay();
 
         Assert.Equal(TimerSetup.Countdown(30), Item(_list.GetToday(), guitar.Id).TimerSetup);
         Assert.Equal("4 x 25/5", Item(_list.GetToday(), report.Id).TimerSetup?.Describe());
 
-        _list.SetTimerSetup(ItemKind.Routine, guitar.Id, null);
+        _list.SetTimerSetup(Dec23, ItemKind.Routine, guitar.Id, null);
         Assert.Null(_list.RoutineItems.Single().TimerSetup);
-        Assert.Throws<KeyNotFoundException>(() => _list.SetTimerSetup(ItemKind.Routine, Guid.NewGuid(), null));
+        Assert.Throws<InvalidOperationException>(() => _list.SetTimerSetup(Dec23, ItemKind.Routine, Guid.NewGuid(), null));
     }
 
     [Fact]

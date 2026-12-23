@@ -4,7 +4,7 @@ namespace Roma.Core.Days;
 /// The day rules over sections, routine items, routine checks and one-off items.
 /// A day's list is computed from these rows, so a new day needs no job: asking for today after
 /// local midnight shows fresh routine items and carries unfinished one-off items over.
-/// Days before today are read-only. Sections are shared by every day.
+/// Only today can be changed; past and future days are read-only. Sections are shared by every day.
 /// </summary>
 public sealed class Checklist
 {
@@ -40,7 +40,7 @@ public sealed class Checklist
     public IReadOnlyCollection<RoutineCheck> RoutineChecks => _routineChecks.Values;
     public IReadOnlyList<OneOffItem> OneOffItems => _oneOffItems;
 
-    public bool IsReadOnly(DateOnly day) => day < Today;
+    public bool IsReadOnly(DateOnly day) => day != Today;
 
     public DayList GetToday() => GetDay(Today);
 
@@ -144,40 +144,27 @@ public sealed class Checklist
 
     /// <summary>
     /// Stops a routine item repeating from <paramref name="day"/> on. Earlier days keep showing it.
-    /// An item that started on that day has no earlier days, so it is deleted.
+    /// An item that started on that day has no earlier days, so it no longer shows on any day.
     /// </summary>
     public void StopRepeating(DateOnly day, Guid itemId)
     {
         CheckEditable(day);
         var item = VisibleRoutineItem(day, itemId);
-        var index = _routineItems.IndexOf(item);
-        if (item.StartsOn >= day)
-        {
-            _routineItems.RemoveAt(index);
-            foreach (var check in _routineChecks.Values.Where(c => c.RoutineItemId == item.Id).ToList())
-            {
-                _routineChecks.Remove(check.Id);
-            }
-        }
-        else
-        {
-            _routineItems[index] = item with { EndsOn = day.AddDays(-1) };
-        }
+        _routineItems[_routineItems.IndexOf(item)] = item with { EndsOn = day.AddDays(-1) };
     }
 
     /// <summary>Saves the timer setup an item remembers, or clears it with null.</summary>
-    public void SetTimerSetup(ItemKind kind, Guid itemId, TimerSetup? timerSetup)
+    public void SetTimerSetup(DateOnly day, ItemKind kind, Guid itemId, TimerSetup? timerSetup)
     {
+        CheckEditable(day);
         if (kind == ItemKind.Routine)
         {
-            var index = _routineItems.FindIndex(i => i.Id == itemId);
-            CheckFound(index, itemId);
-            _routineItems[index] = _routineItems[index] with { TimerSetup = timerSetup };
+            var item = VisibleRoutineItem(day, itemId);
+            _routineItems[_routineItems.IndexOf(item)] = item with { TimerSetup = timerSetup };
         }
         else
         {
-            var index = _oneOffItems.FindIndex(i => i.Id == itemId);
-            CheckFound(index, itemId);
+            var index = VisibleOneOffIndex(day, itemId);
             _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
         }
     }

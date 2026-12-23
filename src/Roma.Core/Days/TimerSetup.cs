@@ -17,7 +17,6 @@ public sealed record TimerSetup
     public const int MinMinutes = 1;
     public const int MaxMinutes = 600;
     public const int MinRounds = 1;
-    public const int MaxRounds = 99;
     public const int DefaultRounds = 4;
 
     private TimerSetup(TimerKind kind, int focusMinutes, int breakMinutes, int rounds)
@@ -44,18 +43,8 @@ public sealed record TimerSetup
         CheckMinutes(focusMinutes, nameof(focusMinutes));
         CheckMinutes(breakMinutes, nameof(breakMinutes));
         ArgumentOutOfRangeException.ThrowIfLessThan(rounds, MinRounds);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rounds, MaxRounds);
         return new TimerSetup(TimerKind.Rounds, focusMinutes, breakMinutes, rounds);
     }
-
-    /// <summary>Rebuilds a setup from its stored columns, with the same checks as the factories.</summary>
-    public static TimerSetup FromValues(TimerKind kind, int focusMinutes, int breakMinutes, int rounds) => kind switch
-    {
-        TimerKind.Countdown when breakMinutes == 0 && rounds == 1 => Countdown(focusMinutes),
-        TimerKind.Countdown => throw new ArgumentException("A countdown has no break and one round."),
-        TimerKind.Rounds => FocusRounds(focusMinutes, breakMinutes, rounds),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-    };
 
     /// <summary>The tag shown on an item, such as "30 min" or "4 x 25/5".</summary>
     public string Describe() => Kind == TimerKind.Countdown
