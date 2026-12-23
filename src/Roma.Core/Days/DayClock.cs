@@ -1,22 +1,37 @@
 namespace Roma.Core.Days;
 
-/// <summary>Today's local date and the next local midnight, from an injected <see cref="TimeProvider"/>.</summary>
+/// <summary>
+/// Today's date and the start of the next day, from an injected <see cref="TimeProvider"/>.
+/// A day starts at <see cref="DayStartsAt"/> local time, not at midnight, so before 4:00 AM
+/// the previous date is still today.
+/// </summary>
 public sealed class DayClock(TimeProvider time)
 {
+    /// <summary>The local wall-clock time at which a new day starts.</summary>
+    public static readonly TimeOnly DayStartsAt = new(4, 0);
+
     public TimeProvider Time { get; } = time;
 
-    public DateOnly Today => DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+    public DateOnly Today
+    {
+        get
+        {
+            var date = DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+            return Time.GetUtcNow() >= DayStart(date) ? date : date.AddDays(-1);
+        }
+    }
 
     public DateTime UtcNow => Time.GetUtcNow().UtcDateTime;
 
     /// <summary>
-    /// The first moment of tomorrow in local time. When a clock change skips midnight,
-    /// this is the first local time that exists that day.
+    /// The moment <paramref name="day"/> starts: the first time the local clock reads <see cref="DayStartsAt"/> on that date.
+    /// When a clock change skips that time, this is the first local time after it that exists.
+    /// When a clock change repeats it, this is the first of the two.
     /// </summary>
-    public DateTimeOffset NextDayStart()
+    public DateTimeOffset DayStart(DateOnly day)
     {
         var zone = Time.LocalTimeZone;
-        var local = Today.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        var local = day.ToDateTime(DayStartsAt, DateTimeKind.Unspecified);
         while (zone.IsInvalidTime(local))
         {
             local = local.AddMinutes(1);
@@ -25,6 +40,9 @@ public sealed class DayClock(TimeProvider time)
         var offset = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);
         return new DateTimeOffset(local, offset);
     }
+
+    /// <summary>The moment tomorrow starts.</summary>
+    public DateTimeOffset NextDayStart() => DayStart(Today.AddDays(1));
 
     public TimeSpan UntilNextDay() => NextDayStart() - Time.GetUtcNow();
 }

@@ -5,65 +5,100 @@ namespace Roma.Core.Tests;
 
 public class DayClockTests
 {
-    [Fact]
-    public void The_next_day_starts_at_local_midnight()
-    {
-        var clock = TestClock.At(2026, 12, 22, 22, 30);
-        var days = new DayClock(clock);
+    private static readonly TimeSpan Minus6 = TimeSpan.FromHours(-6);
 
-        Assert.Equal(new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.FromHours(-6)), days.NextDayStart());
-        Assert.Equal(TimeSpan.FromMinutes(90), days.UntilNextDay());
+    [Fact]
+    public void The_day_starts_at_4_AM()
+    {
+        Assert.Equal(new TimeOnly(4, 0), DayClock.DayStartsAt);
     }
 
     [Fact]
-    public void The_next_day_start_moves_once_midnight_passes()
+    public void At_3_59_it_is_still_the_day_before_and_at_4_00_the_new_day_starts()
     {
-        var clock = TestClock.At(2026, 12, 22, 23, 59);
+        var clock = TestClock.At(2026, 12, 23, 3, 59);
         var days = new DayClock(clock);
-        var first = days.NextDayStart();
+
+        Assert.Equal(new DateOnly(2026, 12, 22), days.Today);
+        Assert.Equal(new DateTimeOffset(2026, 12, 23, 4, 0, 0, Minus6), days.NextDayStart());
+        Assert.Equal(TimeSpan.FromMinutes(1), days.UntilNextDay());
 
         clock.Advance(TimeSpan.FromMinutes(1));
 
         Assert.Equal(new DateOnly(2026, 12, 23), days.Today);
-        Assert.Equal(first.AddDays(1), days.NextDayStart());
+        Assert.Equal(new DateTimeOffset(2026, 12, 24, 4, 0, 0, Minus6), days.NextDayStart());
     }
 
     [Fact]
-    public void A_clock_change_that_skips_midnight_starts_the_day_at_the_first_real_time()
+    public void Midnight_does_not_start_a_new_day()
     {
-        // Clocks jump from 00:00 to 01:00 on March 8, 2026 in this zone.
-        var zone = MidnightDstZone();
-        var clock = new TestClock(new DateTimeOffset(2026, 3, 7, 20, 0, 0, TimeSpan.FromHours(-3)), zone);
+        var clock = TestClock.At(2026, 12, 22, 23, 59);
         var days = new DayClock(clock);
 
-        var start = days.NextDayStart();
+        clock.Advance(TimeSpan.FromMinutes(1));
 
-        Assert.Equal(new DateTimeOffset(2026, 3, 8, 1, 0, 0, TimeSpan.FromHours(-2)), start);
-        // 20:00 at UTC-3 is 23:00 UTC; 01:00 at UTC-2 is 03:00 UTC.
+        Assert.Equal(new DateOnly(2026, 12, 22), days.Today);
         Assert.Equal(TimeSpan.FromHours(4), days.UntilNextDay());
+    }
+
+    [Fact]
+    public void Today_follows_the_local_time_zone()
+    {
+        // 2026-12-22 18:30 UTC is 12:30 PM on Dec 22 in UTC-6 and 3:30 AM on Dec 23 in UTC+9.
+        var instant = new DateTimeOffset(2026, 12, 22, 18, 30, 0, TimeSpan.Zero);
+        var plus9 = TimeZoneInfo.CreateCustomTimeZone("Test+0900", TimeSpan.FromHours(9), "Test+0900", "Test+0900");
+
+        Assert.Equal(new DateOnly(2026, 12, 22), new DayClock(new TestClock(instant, TestClock.UtcMinus6)).Today);
+        Assert.Equal(new DateOnly(2026, 12, 22), new DayClock(new TestClock(instant, plus9)).Today);
+        Assert.Equal(new DateOnly(2026, 12, 23), new DayClock(new TestClock(instant.AddMinutes(30), plus9)).Today);
+    }
+
+    [Fact]
+    public void A_clock_change_that_skips_4_AM_starts_the_day_at_the_first_real_time_after_it()
+    {
+        // In this zone clocks jump from 04:00 (UTC-3) to 05:00 (UTC-2) on March 8, 2026.
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 8, 3, 59, 0, TimeSpan.FromHours(-3)), DstAt4Zone());
+        var days = new DayClock(clock);
+
+        Assert.Equal(new DateOnly(2026, 3, 7), days.Today);
+        var start = days.NextDayStart();
+        Assert.Equal(new DateTimeOffset(2026, 3, 8, 5, 0, 0, TimeSpan.FromHours(-2)), start);
+        // 03:59 at UTC-3 and 05:00 at UTC-2 are one minute apart.
+        Assert.Equal(TimeSpan.FromMinutes(1), days.UntilNextDay());
 
         clock.Now = start;
         Assert.Equal(new DateOnly(2026, 3, 8), days.Today);
     }
 
     [Fact]
-    public void A_clock_change_that_repeats_midnight_starts_the_day_at_the_first_midnight()
+    public void A_clock_change_that_repeats_4_AM_starts_the_day_at_the_first_4_AM_and_does_not_go_back()
     {
-        // Clocks go back from 00:59:59 to 00:00 on November 1, 2026 in this zone.
-        var zone = MidnightDstZone();
-        var clock = new TestClock(new DateTimeOffset(2026, 10, 31, 22, 0, 0, TimeSpan.FromHours(-2)), zone);
+        // In this zone clocks go back from 04:30 (UTC-2) to 03:30 (UTC-3) on November 1, 2026,
+        // so local times from 03:30 to 04:29 happen twice.
+        var zone = DstAt4Zone();
+        var clock = new TestClock(new DateTimeOffset(2026, 11, 1, 3, 59, 0, TimeSpan.FromHours(-2)), zone);
         var days = new DayClock(clock);
 
-        Assert.Equal(new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.FromHours(-2)), days.NextDayStart());
-        Assert.Equal(TimeSpan.FromHours(2), days.UntilNextDay());
+        Assert.Equal(new DateOnly(2026, 10, 31), days.Today);
+        Assert.Equal(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.FromHours(-2)), days.NextDayStart());
+        Assert.Equal(TimeSpan.FromMinutes(1), days.UntilNextDay());
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(new DateOnly(2026, 11, 1), days.Today);
+
+        // 45 minutes later the local clock reads 03:45 again, but the day has already started.
+        clock.Advance(TimeSpan.FromMinutes(45));
+        Assert.Equal(new DateTimeOffset(2026, 11, 1, 3, 45, 0, TimeSpan.FromHours(-3)), TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone));
+        Assert.Equal(new DateOnly(2026, 11, 1), days.Today);
+        Assert.Equal(new DateTimeOffset(2026, 11, 2, 4, 0, 0, TimeSpan.FromHours(-3)), days.NextDayStart());
     }
 
-    private static TimeZoneInfo MidnightDstZone()
+    private static TimeZoneInfo DstAt4Zone()
     {
-        var start = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 0, 0, 0), 3, 8);
-        var end = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 1, 0, 0), 11, 1);
+        var start = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 4, 0, 0), 3, 8);
+        var end = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 4, 30, 0), 11, 1);
         var rule = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
             new DateTime(2000, 1, 1), new DateTime(2099, 12, 31), TimeSpan.FromHours(1), start, end);
-        return TimeZoneInfo.CreateCustomTimeZone("Test-Midnight-DST", TimeSpan.FromHours(-3), "Test", "Test", "Test DST", [rule]);
+        return TimeZoneInfo.CreateCustomTimeZone("Test-4AM-DST", TimeSpan.FromHours(-3), "Test", "Test", "Test DST", [rule]);
     }
 }

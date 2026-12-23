@@ -37,17 +37,35 @@ public class ChecklistTests
     }
 
     [Fact]
-    public void A_new_day_starts_at_local_midnight()
+    public void A_new_day_starts_at_4_AM_local_time()
     {
-        _clock.Now = new DateTimeOffset(2026, 12, 22, 23, 59, 59, TimeSpan.FromHours(-6));
+        _clock.Now = new DateTimeOffset(2026, 12, 23, 3, 59, 59, TimeSpan.FromHours(-6));
         Assert.Equal(Dec22, _list.Today);
         Assert.False(_list.IsReadOnly(Dec22));
+        Assert.True(_list.IsReadOnly(Dec23));
 
         _clock.Advance(TimeSpan.FromSeconds(1));
 
         Assert.Equal(Dec23, _list.Today);
         Assert.True(_list.IsReadOnly(Dec22));
         Assert.Equal(Dec23, _list.GetToday().Day);
+    }
+
+    [Fact]
+    public void Checking_off_an_item_after_midnight_but_before_4_AM_counts_for_the_day_before()
+    {
+        var guitar = _list.AddRoutineItem(Dec22, _work.Id, "Guitar");
+        _clock.Now = new DateTimeOffset(2026, 12, 23, 0, 30, 0, TimeSpan.FromHours(-6));
+
+        _list.SetDone(_list.Today, ItemKind.Routine, guitar.Id, true);
+
+        var check = Assert.Single(_list.RoutineChecks);
+        Assert.Equal(Dec22, check.Day);
+        Assert.True(Item(_list.GetDay(Dec22), guitar.Id).IsDone);
+        Assert.Throws<DayIsReadOnlyException>(() => _list.SetDone(Dec23, ItemKind.Routine, guitar.Id, true));
+
+        _clock.Now = new DateTimeOffset(2026, 12, 23, 4, 0, 0, TimeSpan.FromHours(-6));
+        Assert.False(Item(_list.GetToday(), guitar.Id).IsDone);
     }
 
     [Fact]
@@ -261,9 +279,9 @@ public class ChecklistTests
     }
 
     [Fact]
-    public void A_day_shown_before_midnight_is_read_only_after_it()
+    public void A_day_shown_before_4_AM_is_read_only_after_it()
     {
-        _clock.Now = new DateTimeOffset(2026, 12, 22, 23, 59, 0, TimeSpan.FromHours(-6));
+        _clock.Now = new DateTimeOffset(2026, 12, 23, 3, 59, 0, TimeSpan.FromHours(-6));
         var guitar = _list.AddRoutineItem(Dec22, _work.Id, "Guitar");
         var shown = _list.GetToday();
 
