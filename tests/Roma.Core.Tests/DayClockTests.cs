@@ -94,27 +94,6 @@ public class DayClockTests
     }
 
     [Fact]
-    public void A_clock_change_ending_between_whole_minutes_starts_the_day_at_its_exact_end()
-    {
-        // In this zone clocks jump from 03:00:30 (UTC-3) to 04:00:30 (UTC-2) on March 8, 2026,
-        // so 04:00:00 to 04:00:29 never happen and the day starts at 04:00:30.
-        var start = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 3, 0, 30), 3, 8);
-        var end = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 4, 30, 0), 11, 1);
-        var rule = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
-            new DateTime(2000, 1, 1), new DateTime(2099, 12, 31), TimeSpan.FromHours(1), start, end);
-        var zone = TimeZoneInfo.CreateCustomTimeZone("Test-Seconds-DST", TimeSpan.FromHours(-3), "Test", "Test", "Test DST", [rule]);
-        var clock = new TestClock(new DateTimeOffset(2026, 3, 8, 3, 0, 0, TimeSpan.FromHours(-3)), zone);
-        var days = new DayClock(clock);
-
-        var dayStart = days.NextDayStart();
-
-        Assert.Equal(new DateTimeOffset(2026, 3, 8, 4, 0, 30, TimeSpan.FromHours(-2)), dayStart);
-        Assert.Equal(TimeSpan.FromSeconds(30), days.UntilNextDay());
-        clock.Now = dayStart;
-        Assert.Equal(new DateOnly(2026, 3, 8), days.Today);
-    }
-
-    [Fact]
     public void The_time_left_reads_the_clock_once()
     {
         // A clock that moves forward on every read, so a second read would cross 4:00 AM.

@@ -18,16 +18,16 @@ public sealed class DayClock(TimeProvider time)
 
     /// <summary>
     /// The moment <paramref name="day"/> starts: the first time the local clock reads <see cref="DayStartsAt"/> on that date.
-    /// When a clock change skips that time, this is the first local time after it that exists.
+    /// When a clock change skips that time, this is the first minute after it that exists.
     /// When a clock change repeats it, this is the first of the two.
     /// </summary>
     public DateTimeOffset DayStart(DateOnly day)
     {
         var zone = Time.LocalTimeZone;
         var local = day.ToDateTime(DayStartsAt, DateTimeKind.Unspecified);
-        if (zone.IsInvalidTime(local))
+        while (zone.IsInvalidTime(local))
         {
-            local = FirstValidTimeAfter(zone, local);
+            local = local.AddMinutes(1);
         }
 
         var offset = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);
@@ -48,33 +48,5 @@ public sealed class DayClock(TimeProvider time)
     {
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Time.LocalTimeZone).DateTime);
         return now >= DayStart(date) ? date : date.AddDays(-1);
-    }
-
-    /// <summary>The end of the skipped interval that holds <paramref name="invalid"/>, to the tick.</summary>
-    private static DateTime FirstValidTimeAfter(TimeZoneInfo zone, DateTime invalid)
-    {
-        // Step out of the interval a minute at a time, then narrow down to the exact first valid tick.
-        var low = invalid;
-        var high = invalid.AddMinutes(1);
-        while (zone.IsInvalidTime(high))
-        {
-            low = high;
-            high = high.AddMinutes(1);
-        }
-
-        while (high.Ticks - low.Ticks > 1)
-        {
-            var middle = new DateTime(low.Ticks + ((high.Ticks - low.Ticks) / 2), DateTimeKind.Unspecified);
-            if (zone.IsInvalidTime(middle))
-            {
-                low = middle;
-            }
-            else
-            {
-                high = middle;
-            }
-        }
-
-        return high;
     }
 }
