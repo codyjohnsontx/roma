@@ -106,15 +106,5 @@ internal sealed class MacNotificationDeviceTest : INotificationDeviceTest
                 | UNNotificationPresentationOptions.List
                 | UNNotificationPresentationOptions.Sound);
         }
-
-        // Called when the notification is clicked.
-        public override void DidReceiveNotificationResponse(
-            UNUserNotificationCenter center,
-            UNNotificationResponse response,
-            Action completionHandler)
-        {
-            Report?.Invoke("The notification was clicked.");
-            completionHandler();
-        }
     }
 }

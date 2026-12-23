@@ -12,7 +12,7 @@ Today the app is an empty window titled "Roma". On macOS the window holds a temp
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`).
-- `src/Roma.App/DeviceTests` and `src/Roma.Mac/DeviceTests`: the temporary Mac notification device test. Delete both folders, `App.NotificationDeviceTest` and the lines that use it in `MainWindow` and the Mac `Program` to remove it.
+- `src/Roma.App/DeviceTests` and `src/Roma.Mac/DeviceTests`: the temporary Mac notification device test. To remove it, delete both folders, `tests/Roma.App.Tests/NotificationDeviceTestPanelTests.cs`, `App.NotificationDeviceTest` and the lines that use it in `MainWindow` and the Mac `Program`.
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
 ## Building it yourself
@@ -63,8 +63,8 @@ This temporary test finds out whether the ad-hoc signed Mac build can post real 
 1. Download `Roma-macos-arm64.zip` from the pull request's Desktop run and open it as described under "macOS, first open" above.
 2. In the Roma window, click **Ask permission and notify in 10 s**.
 3. If macOS asks whether Roma may send notifications, click **Allow**.
-4. Keep Roma open and watch for a banner with a sound about 10 seconds after the click.
-5. Click the button again, quit Roma within 10 seconds (Command-Q), and watch for the banner again.
+4. Keep Roma open and wait for the `Notification accepted for delivery.` line under **Result**. It shows the time the notification is due, about 10 seconds later. Watch for a banner with a sound at that time.
+5. Click the button again and wait for a new `Notification accepted for delivery.` line. Then quit Roma (Command-Q) before the due time it shows, and watch for the banner again at that time.
 
 The **Result** text in the window lists each step with the time. You can select and copy it.
 
