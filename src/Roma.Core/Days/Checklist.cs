@@ -5,7 +5,7 @@ namespace Roma.Core.Days;
 /// A day's list is computed from these rows, so a new day needs no job: asking for today after
 /// the day starts (<see cref="DayClock.DayStartsAt"/>) shows fresh routine items and carries
 /// unfinished one-off items over.
-/// Only today can be changed; past and future days are read-only. Sections are shared by every day.
+/// Only today can be changed by hand; past and future days are read-only. Sections are shared by every day.
 /// </summary>
 public sealed class Checklist
 {
@@ -168,6 +168,29 @@ public sealed class Checklist
             var index = VisibleOneOffIndex(day, itemId);
             _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
         }
+    }
+
+    /// <summary>
+    /// Checks an item off on the day its timer finished. That day can already be past when Roma notices late,
+    /// for example after sleep; this is the only write to a past day.
+    /// Returns the changed row, or null when the item is already done or is not on that day any more.
+    /// </summary>
+    internal object? CheckOffFinished(ItemKind kind, Guid itemId, DateTime finishedAtUtc)
+    {
+        var day = Clock.DayAt(finishedAtUtc);
+        if (kind == ItemKind.Routine)
+        {
+            var check = CheckFor(itemId, day);
+            if (check.IsDone || !_routineItems.Any(i => i.Id == itemId && IsRoutineVisible(i, day)))
+            {
+                return null;
+            }
+
+            return _routineChecks[check.Id] = check with { IsDone = true, DoneAtUtc = finishedAtUtc };
+        }
+
+        var index = _oneOffItems.FindIndex(i => i.Id == itemId && i.DoneOn is null && i.ShowsOn(day));
+        return index < 0 ? null : _oneOffItems[index] = _oneOffItems[index] with { DoneOn = day };
     }
 
     private List<DayItem> ItemsOn(DateOnly day, Guid sectionId)

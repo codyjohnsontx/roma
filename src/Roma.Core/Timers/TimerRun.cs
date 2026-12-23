@@ -12,7 +12,7 @@ public enum TimerRunState
 
 /// <summary>
 /// The stored state of one timer. Only the device that started it writes it.
-/// Only the data lives here; running it is the timer engine's job.
+/// Only the data lives here; <see cref="TimerEngine"/> runs it.
 /// </summary>
 public sealed record TimerRun
 {
@@ -28,6 +28,11 @@ public sealed record TimerRun
     public required int PhaseIndex { get; init; }
     public required DateTime PhaseEndsAtUtc { get; init; }
     public DateTime? PausedAtUtc { get; init; }
+
+    /// <summary>
+    /// The time spent paused in the current phase, without a pause that is still going. It starts again at 0
+    /// with each phase, so a phase's start is its end time minus its length and this.
+    /// </summary>
     public int PausedTotalSeconds { get; init; }
     public required TimerRunState State { get; init; }
 }
