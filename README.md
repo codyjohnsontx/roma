@@ -2,7 +2,7 @@
 
 Roma is a desktop app for a daily checklist with focus timers, for Mac, Windows and Linux. It is written in C# on .NET 11 with [Avalonia](https://avaloniaui.net/) 12. The plan for the first version is on the [planning map](https://github.com/codyjohnsontx/roma/issues/1).
 
-Today the app is only an empty window titled "Roma". Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
+Today the app is an empty window titled "Roma". On macOS the window holds a temporary notification device test instead (see below). Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
 
 ## Project layout
 
@@ -12,6 +12,7 @@ Today the app is only an empty window titled "Roma". Builds are not signed with 
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`).
+- `src/Roma.App/DeviceTests` and `src/Roma.Mac/DeviceTests`: the temporary Mac notification device test. Delete both folders, `App.NotificationDeviceTest` and the lines that use it in `MainWindow` and the Mac `Program` to remove it.
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
 ## Building it yourself
@@ -54,6 +55,24 @@ After that, Roma opens with a normal double-click.
 **Windows.** Unzip `Roma-windows-x64` and run `Roma.exe`. If SmartScreen warns that it protected your PC, choose **More info**, then **Run anyway**.
 
 **Linux.** Unzip `Roma-linux-x64`, then run `chmod +x Roma` (the download does not keep the executable bit) and `./Roma`.
+
+## Mac notification device test
+
+This temporary test finds out whether the ad-hoc signed Mac build can post real macOS notifications. If it cannot, Roma will play a sound and bring its window forward instead.
+
+1. Download `Roma-macos-arm64.zip` from the pull request's Desktop run and open it as described under "macOS, first open" above.
+2. In the Roma window, click **Ask permission and notify in 10 s**.
+3. If macOS asks whether Roma may send notifications, click **Allow**.
+4. Keep Roma open and watch for a banner with a sound about 10 seconds after the click.
+5. Click the button again, quit Roma within 10 seconds (Command-Q), and watch for the banner again.
+
+The **Result** text in the window lists each step with the time. You can select and copy it.
+
+- `Permission: granted.` and `Notification accepted for delivery.` mean macOS took the notification. It works only if a banner titled "Roma device test" then appears with a sound, both with Roma open and after quitting it.
+- `Permission: denied.` means macOS refused or you clicked **Don't Allow**. To ask again, turn Roma's notifications on in **System Settings > Notifications > Roma** and click the button again.
+- `Permission request error:` or `Notification not accepted for delivery:` followed by text means macOS returned an error; the text says which.
+- `macOS delivered the notification to Roma while it was in front` means the notification fired while Roma was the front app.
+- If a step says granted and accepted but no banner appears, check **System Settings > Notifications > Roma** and that Focus or Do Not Disturb is off.
 
 ## License
 
