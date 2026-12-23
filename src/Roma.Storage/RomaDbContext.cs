@@ -1,0 +1,205 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Roma.Core.Days;
+using Roma.Core.Timers;
+
+namespace Roma.Storage;
+
+/// <summary>
+/// The synced tables. Saving stamps every local change with this device's id and the per-field clock,
+/// and turns deletes into the deleted marker. Write through <see cref="DbContext.SaveChanges()"/>:
+/// ExecuteUpdate, ExecuteDelete and raw SQL skip the stamps.
+/// </summary>
+public sealed class RomaDbContext : DbContext
+{
+    private readonly Guid _deviceId;
+    private readonly TimeProvider _time;
+
+    internal RomaDbContext(DbContextOptions<RomaDbContext> options, Guid deviceId, TimeProvider time)
+        : base(options)
+    {
+        _deviceId = deviceId;
+        _time = time;
+    }
+
+    public DbSet<Section> Sections => Set<Section>();
+    public DbSet<RoutineItem> RoutineItems => Set<RoutineItem>();
+    public DbSet<RoutineCheck> RoutineChecks => Set<RoutineCheck>();
+    public DbSet<OneOffItem> OneOffItems => Set<OneOffItem>();
+    public DbSet<TimerRun> TimerRuns => Set<TimerRun>();
+    public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
+
+    /// <summary>
+    /// Adds the row, or copies its changed fields onto the stored row with the same id.
+    /// The row types are immutable, so this is how a changed copy is written.
+    /// </summary>
+    public void Put(object row)
+    {
+        if (FindStored(row) is { } stored)
+        {
+            Entry(stored).CurrentValues.SetValues(row);
+        }
+        else
+        {
+            Add(row);
+        }
+    }
+
+    /// <summary>Deletes the stored row with the same id, if there is one.</summary>
+    public void Delete(object row)
+    {
+        if (FindStored(row) is { } stored)
+        {
+            Remove(stored);
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StampChanges();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcConverter>();
+        // Enums are stored by name, so reordering one never changes the meaning of stored rows.
+        configurationBuilder.Properties<ItemKind>().HaveConversion<string>();
+        configurationBuilder.Properties<TimerKind>().HaveConversion<string>();
+        configurationBuilder.Properties<TimerRunState>().HaveConversion<string>();
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        // No foreign keys: sync may bring a row before the row it points to.
+        Synced<Section>(modelBuilder);
+        Synced<RoutineItem>(modelBuilder).ComplexProperty(i => i.TimerSetup, MapSetup);
+        Synced<RoutineCheck>(modelBuilder).HasIndex(c => new { c.RoutineItemId, c.Day }).IsUnique();
+        Synced<OneOffItem>(modelBuilder).ComplexProperty(i => i.TimerSetup, MapSetup);
+        Synced<TimerRun>(modelBuilder).ComplexProperty(r => r.Setup, MapSetup);
+        Synced<TimeEntry>(modelBuilder);
+
+        modelBuilder.Entity<LocalDevice>(device =>
+        {
+            device.ToTable(nameof(LocalDevice));
+            device.HasKey(d => d.Key);
+            device.Property(d => d.Key).ValueGeneratedNever();
+        });
+    }
+
+    private static EntityTypeBuilder<T> Synced<T>(ModelBuilder modelBuilder)
+        where T : class
+    {
+        var row = modelBuilder.Entity<T>();
+        row.ToTable(typeof(T).Name);
+        row.Property<Guid>("Id").ValueGeneratedNever();
+        row.Property<Guid>(SyncColumns.DeviceId);
+        row.Property<bool>(SyncColumns.IsDeleted);
+        row.Property<long?>(SyncColumns.ServerVersion);
+        row.Property<Dictionary<string, DateTime>>(SyncColumns.FieldClock)
+            .IsRequired()
+            .HasConversion(
+                clock => JsonSerializer.Serialize(clock, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<Dictionary<string, DateTime>>(json, JsonSerializerOptions.Default)!,
+                // A clock is replaced, never changed in place, so comparing references is enough.
+                new ValueComparer<Dictionary<string, DateTime>>((a, b) => ReferenceEquals(a, b), c => c.GetHashCode(), c => c));
+        row.HasQueryFilter(r => !EF.Property<bool>(r, SyncColumns.IsDeleted));
+        return row;
+    }
+
+    // The properties have no setters, so EF Core maps them only when named.
+    private static void MapSetup(ComplexPropertyBuilder<TimerSetup> setup)
+    {
+        setup.Property(s => s.Kind);
+        setup.Property(s => s.FocusMinutes);
+        setup.Property(s => s.BreakMinutes);
+        setup.Property(s => s.Rounds);
+    }
+
+    private object? FindStored(object row) => Find(row.GetType(), Entry(row).Property("Id").CurrentValue);
+
+    private void StampChanges()
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        foreach (var entry in ChangeTracker.Entries().ToList())
+        {
+            if (entry.Metadata.FindProperty(SyncColumns.FieldClock) is not null
+                && entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            {
+                Stamp(entry, now);
+            }
+        }
+    }
+
+    private void Stamp(EntityEntry entry, DateTime now)
+    {
+        var added = entry.State == EntityState.Added;
+        CheckMayWrite(entry, added);
+        if (entry.State == EntityState.Deleted)
+        {
+            entry.State = EntityState.Unchanged;
+            entry.Property(SyncColumns.IsDeleted).CurrentValue = true;
+        }
+
+        var changed = entry.Properties
+            .Where(p => IsClocked(p.Metadata.Name) && !p.Metadata.IsPrimaryKey())
+            .Where(p => added ? p.CurrentValue is not (null or false) : p.IsModified)
+            .Select(p => p.Metadata.Name)
+            .Concat(entry.ComplexProperties
+                .Where(p => added ? p.CurrentValue is not null : p.IsModified)
+                .Select(p => p.Metadata.Name))
+            .ToList();
+
+        var clock = entry.Property(SyncColumns.FieldClock);
+        var times = added ? [] : new Dictionary<string, DateTime>((Dictionary<string, DateTime>)clock.CurrentValue!);
+        foreach (var field in changed)
+        {
+            times[field] = now;
+        }
+
+        clock.CurrentValue = times;
+        entry.Property(SyncColumns.DeviceId).CurrentValue = _deviceId;
+    }
+
+    private static bool IsClocked(string property) =>
+        property is not (SyncColumns.DeviceId or SyncColumns.ServerVersion or SyncColumns.FieldClock);
+
+    private void CheckMayWrite(EntityEntry entry, bool added)
+    {
+        var table = entry.Metadata.ClrType.Name;
+        if (!added && entry.Property(SyncColumns.FieldClock).CurrentValue is null)
+        {
+            throw new InvalidOperationException($"Load a {table} row before changing it, or use {nameof(Put)}, so its sync columns are kept.");
+        }
+
+        if (!added && entry.Entity is TimeEntry)
+        {
+            throw new InvalidOperationException("Time entries are only ever added.");
+        }
+
+        // These two rows name their own device, and only that device writes them.
+        if (entry.Entity is TimerRun or TimeEntry
+            && (Guid)(added ? entry.Property(SyncColumns.DeviceId).CurrentValue : entry.Property(SyncColumns.DeviceId).OriginalValue)! != _deviceId)
+        {
+            throw new InvalidOperationException($"Only the device that made a {table} row can write it.");
+        }
+    }
+
+    private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
+        value => CheckUtc(value),
+        value => DateTime.SpecifyKind(value, DateTimeKind.Utc))
+    {
+        private static DateTime CheckUtc(DateTime value) => value.Kind == DateTimeKind.Utc
+            ? value
+            : throw new ArgumentException($"Stored times must be UTC, but this one is {value.Kind}.");
+    }
+}
