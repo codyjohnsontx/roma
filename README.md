@@ -154,7 +154,7 @@ https://<name>.onrender.com/connect/authorize?client_id=roma-desktop&response_ty
 
 Sign-in works if the browser ends at an address that starts with `http://127.0.0.1:49152/?code=`. The page itself does not load, because no app is listening there. If the service does not start, its log in Render names the setting or the database problem.
 
-**Stop deploying.** In the service's settings on Render, turn **Auto-Deploy** off. The last deployed version keeps running. To take the server offline too, suspend the service there. The data stays in Neon.
+**Stop deploying.** On Render, first set **Auto Sync** to **No** in the Blueprint's settings, because a sync puts the values in `render.yaml` back. Then turn **Auto-Deploy** off in the service's settings. The last deployed version keeps running. To take the server offline too, suspend the service there. The data stays in Neon.
 
 ## Downloading a CI build
 
