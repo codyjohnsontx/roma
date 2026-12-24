@@ -526,4 +526,39 @@ public sealed class DayListTests : ScreenTest
 
         Assert.StartsWith("Roma could not save your last change.", screen.SaveError);
     }
+
+    [AvaloniaFact]
+    public void Collapsing_a_section_keeps_the_save_error_until_the_unsaved_change_is_saved()
+    {
+        Seed(list => list.AddSection("Work"));
+        var screen = Start();
+        Sql("ALTER TABLE OneOffItem RENAME TO Hidden");
+        screen.Type("New item in Work", "Reply to Sam");
+        screen.Press(PhysicalKey.Enter);
+
+        screen.Click("Collapse Work, 0 of 1 done");
+
+        Assert.Empty(screen.Items("Work"));
+        Assert.StartsWith("Roma could not save your last change.", screen.SaveError);
+
+        Sql("ALTER TABLE Hidden RENAME TO OneOffItem");
+        screen.Click("Expand Work, 0 of 1 done");
+
+        Assert.Null(screen.SaveError);
+        Assert.Equal(["[ ] Reply to Sam"], SavedItems("Work"));
+    }
+
+    [AvaloniaFact]
+    public void A_collapse_that_cannot_be_saved_is_undone_and_does_not_promise_another_try()
+    {
+        SeedMockupDay();
+        var screen = Start();
+        Sql("DROP TABLE CollapsedSection");
+
+        screen.Click("Collapse Work, 0 of 2 done");
+
+        Assert.Equal(2, screen.Items("Work").Count);
+        Assert.StartsWith("Roma could not collapse or expand the section, so it stays as it was.", screen.SaveError);
+        Assert.DoesNotContain("try again", screen.SaveError);
+    }
 }

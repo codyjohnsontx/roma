@@ -108,14 +108,14 @@ public sealed class DayListViewModel : ObservableObject
 
     internal void SetCollapsed(SectionViewModel section, bool collapsed)
     {
+        Save();
         try
         {
             _store.SetCollapsed(section.Id, collapsed);
-            SaveError = null;
         }
         catch (Exception e) when (IsSaveFailure(e))
         {
-            SaveError = SaveFailed(e);
+            SaveError ??= $"Roma could not collapse or expand the section, so it stays as it was. ({Reason(e)})";
         }
 
         section.IsCollapsed = _store.IsCollapsed(section.Id);
@@ -211,14 +211,13 @@ public sealed class DayListViewModel : ObservableObject
         }
         catch (Exception e) when (IsSaveFailure(e))
         {
-            SaveError = SaveFailed(e);
+            SaveError = $"Roma could not save your last change. It will try again with your next one. ({Reason(e)})";
         }
     }
 
     private static bool IsSaveFailure(Exception e) => e is DbUpdateException or SqliteException or IOException;
 
-    private static string SaveFailed(Exception e) =>
-        $"Roma could not save your last change. It will try again with your next one. ({(e.InnerException ?? e).Message})";
+    private static string Reason(Exception e) => (e.InnerException ?? e).Message;
 
     private void Refresh()
     {

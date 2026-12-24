@@ -27,11 +27,7 @@ dotnet test Roma.slnx
 dotnet run --project src/Roma.Desktop
 ```
 
-The screen tests draw the window with the app's real renderer. To keep the pictures, name a folder in `ROMA_SCREENSHOTS`:
-
-```bash
-ROMA_SCREENSHOTS=/tmp/roma-screens dotnet test tests/Roma.App.Tests
-```
+To keep the pictures the screen tests draw, set `ROMA_SCREENSHOTS` to a folder.
 
 The macOS app (`src/Roma.Mac`) targets the `net11.0-macos` framework so that later versions can use Apple's notification and menu bar APIs. It builds only on a Mac, with the `macos` workload and the Xcode version that workload requires. The macOS job in the [Desktop workflow](.github/workflows/desktop.yml) pins a .NET SDK (11.0.101), workload (11.0.101.2) and Xcode (27.3) that work together, so install those versions. Xcode 27.3 needs macOS 26.6 or newer. Then:
 

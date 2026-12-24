@@ -96,6 +96,7 @@
   <!-- Spacing -->
   <x:Double x:Key="RomaColumnWidth">640</x:Double>
   <Thickness x:Key="RomaPagePadding">16,20,16,32</Thickness>
+  <Thickness x:Key="RomaSaveErrorPadding">16,10</Thickness>
   <x:Double x:Key="RomaSectionGap">14</x:Double>
   <Thickness x:Key="RomaHeaderPadding">6,6,8,6</Thickness>
   <Thickness x:Key="RomaRowPadding">10,6,6,6</Thickness>

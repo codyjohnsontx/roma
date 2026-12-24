@@ -9,9 +9,6 @@
     <Setter Property="FontSize" Value="{DynamicResource RomaTitleFontSize}" />
     <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
   </Style>
-  <Style Selector="TextBlock.strong">
-    <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
-  </Style>
   <Style Selector="TextBlock.muted">
     <Setter Property="Foreground" Value="{DynamicResource RomaMutedBrush}" />
   </Style>

@@ -93,6 +93,76 @@ public class ChecklistStoreTests : TempDatabase
     }
 
     [Fact]
+    public void Moving_a_section_keeps_the_name_a_second_copy_gave_it()
+    {
+        var database = Open();
+        var first = ChecklistStore.Load(database);
+        var work = first.Checklist.AddSection("Work");
+        first.Checklist.AddSection("Home");
+        first.Save();
+        var second = ChecklistStore.Load(Open());
+
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        first.Checklist.RenameSection(work.Id, "Day job");
+        first.Save();
+        var renamed = UtcNow;
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        second.Checklist.MoveSectionDown(work.Id);
+        second.Save();
+
+        Assert.Equal(["Home", "Day job"], ChecklistStore.Load(Open()).Checklist.GetToday().Sections.Select(s => s.Name));
+        Assert.Equal(renamed, NameChangedAt(database, work.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Removing_a_routine_item_from_today_keeps_the_done_state_a_second_copy_gave_it(bool doneBefore)
+    {
+        var first = ChecklistStore.Load(Open());
+        var guitar = first.Checklist.AddRoutineItem(Dec22, first.Checklist.AddSection("Home").Id, "Guitar");
+        if (doneBefore)
+        {
+            first.Checklist.SetDone(Dec22, ItemKind.Routine, guitar.Id, true);
+        }
+
+        first.Save();
+        var second = ChecklistStore.Load(Open());
+
+        first.Checklist.SetDone(Dec22, ItemKind.Routine, guitar.Id, !doneBefore);
+        first.Save();
+        second.Checklist.RemoveRoutineItemFromDay(Dec22, guitar.Id);
+        second.Save();
+
+        var check = Assert.Single(ChecklistStore.Load(Open()).Checklist.RoutineChecks);
+        Assert.True(check.IsRemoved);
+        Assert.Equal(!doneBefore, check.IsDone);
+        Assert.Equal(doneBefore ? (DateTime?)null : UtcNow, check.DoneAtUtc);
+    }
+
+    [Fact]
+    public void Two_copies_can_change_the_timer_setup_and_the_done_state_of_one_item()
+    {
+        var first = ChecklistStore.Load(Open());
+        var work = first.Checklist.AddSection("Work").Id;
+        var call = first.Checklist.AddOneOffItem(Dec22, work, "Call the bank", TimerSetup.Countdown(15));
+        var notes = first.Checklist.AddOneOffItem(Dec22, work, "Write release notes", TimerSetup.Countdown(15));
+        first.Save();
+        var second = ChecklistStore.Load(Open());
+
+        first.Checklist.SetTimerSetup(Dec22, ItemKind.OneOff, call.Id, TimerSetup.Countdown(30));
+        first.Checklist.SetDone(Dec22, ItemKind.OneOff, notes.Id, true);
+        first.Save();
+        second.Checklist.SetDone(Dec22, ItemKind.OneOff, call.Id, true);
+        second.Checklist.SetTimerSetup(Dec22, ItemKind.OneOff, notes.Id, TimerSetup.Countdown(30));
+        second.Save();
+
+        Assert.Equal(
+            ["Work: [x] Call the bank 30 min, [x] Write release notes 30 min"],
+            ChecklistStore.Load(Open()).Checklist.GetToday().Sections.Select(Describe));
+    }
+
+    [Fact]
     public void Collapsed_sections_are_remembered_after_a_restart_and_are_not_part_of_the_synced_rows()
     {
         var database = Open();

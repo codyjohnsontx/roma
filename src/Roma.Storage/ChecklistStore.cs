@@ -5,7 +5,7 @@ namespace Roma.Storage;
 
 /// <summary>
 /// The checklist as the local database holds it. The rules stay in <see cref="Checklist"/>:
-/// change it there, then call <see cref="Save"/>, which writes the rows that differ from the stored ones.
+/// change it there, then call <see cref="Save"/>, which writes the fields changed here since the last load or save.
 /// Which sections are collapsed is kept here too, because that is local to this computer.
 /// </summary>
 public sealed class ChecklistStore
@@ -46,6 +46,7 @@ public sealed class ChecklistStore
 
     /// <summary>
     /// Writes every row added, changed or removed since the last load or save, in one transaction.
+    /// Only the changed fields of a row are written, so a second copy of the app keeps its changes to the others.
     /// If it fails nothing is written, and the next save tries the same rows again.
     /// </summary>
     public void Save()
@@ -54,9 +55,10 @@ public sealed class ChecklistStore
         using var context = _database.CreateContext();
         foreach (var (id, row) in rows)
         {
-            if (!_saved.TryGetValue(id, out var saved) || !saved.Equals(row))
+            var baseline = _saved.GetValueOrDefault(id) ?? Untouched(row);
+            if (!row.Equals(baseline))
             {
-                context.Put(row);
+                context.Put(row, baseline);
             }
         }
 
@@ -102,6 +104,10 @@ public sealed class ChecklistStore
             _collapsed.Remove(sectionId);
         }
     }
+
+    // Every copy of the app gives a check the same id, so one that is new here may already be stored.
+    private static RoutineCheck? Untouched(object row) =>
+        row is RoutineCheck check ? new RoutineCheck { Id = check.Id, RoutineItemId = check.RoutineItemId, Day = check.Day } : null;
 
     // The row types are records, so two copies of a row are equal exactly when no field differs.
     private static Dictionary<Guid, object> Rows(Checklist checklist) =>

@@ -38,17 +38,35 @@ public sealed class RomaDbContext : DbContext
     /// The row types are immutable, so this is how a changed copy is written.
     /// A deleted row takes the changes and stays deleted.
     /// </summary>
-    public void Put(object row)
+    /// <param name="row">The row to write.</param>
+    /// <param name="baseline">
+    /// The row as the caller last knew it. Fields that do not differ from it keep their stored value,
+    /// which another copy of the app may have changed. Without it every field of the row is written.
+    /// </param>
+    public void Put(object row, object? baseline = null)
     {
         if (FindStored(row) is { } stored)
         {
-            // SetValues would write into the stored row's setup object, which other rows and the presets may share.
+            var from = Entry(row);
+            var known = baseline is null ? null : Entry(baseline);
+            // The setup object is replaced, never written into, because other rows and the presets may share it.
             foreach (var setup in Entry(stored).ComplexProperties)
             {
-                setup.CurrentValue = Entry(row).ComplexProperty(setup.Metadata.Name).CurrentValue;
+                var value = from.ComplexProperty(setup.Metadata.Name).CurrentValue;
+                if (known is null || !Equals(known.ComplexProperty(setup.Metadata.Name).CurrentValue, value))
+                {
+                    setup.CurrentValue = value;
+                }
             }
 
-            Entry(stored).CurrentValues.SetValues(row);
+            foreach (var field in Entry(stored).Properties.Where(p => !p.Metadata.IsShadowProperty() && !p.Metadata.IsPrimaryKey()))
+            {
+                var value = from.Property(field.Metadata.Name).CurrentValue;
+                if (known is null || !Equals(known.Property(field.Metadata.Name).CurrentValue, value))
+                {
+                    field.CurrentValue = value;
+                }
+            }
         }
         else
         {

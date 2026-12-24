@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 using Roma.Core.Days;
 using Xunit;
 
@@ -135,6 +136,35 @@ public sealed class DayListKeyboardTests : ScreenTest
 
         // Text boxes keep room to type in.
         Assert.All(screen.Shown<TextBox>(), box => Assert.True(box.Bounds.Width >= 120, $"{Screen.SpokenName(box)} is {box.Bounds.Width} wide."));
+    }
+
+    [AvaloniaFact]
+    public void At_the_smallest_window_size_a_save_error_shows_below_a_scrolled_list()
+    {
+        Seed(list =>
+        {
+            var work = list.AddSection("Work").Id;
+            for (var i = 1; i <= 20; i++)
+            {
+                list.AddOneOffItem(Dec22, work, $"Task {i}");
+            }
+        });
+        var screen = Start(width: 360, height: 400);
+        Sql("DROP TABLE OneOffItem");
+
+        screen.Type("New item in Work", "Reply to Sam");
+        screen.Press(PhysicalKey.Enter);
+
+        var error = screen.Shown<TextBlock>().Single(t => t.Name == "SaveError");
+        var scroller = screen.Shown<TextBlock>().First(t => t.Name == "Title").FindAncestorOfType<ScrollViewer>()!;
+        var errorTop = error.TranslatePoint(default, screen.Window)!.Value.Y;
+        var listTop = scroller.TranslatePoint(default, screen.Window)!.Value.Y;
+        Assert.True(scroller.Offset.Y > 0, "The list is not scrolled.");
+        Assert.True(error.Bounds.Height > 0 && errorTop + error.Bounds.Height <= screen.Window.ClientSize.Height, "The save error is outside the window.");
+        Assert.True(listTop + scroller.Bounds.Height <= errorTop, "The save error covers the list.");
+        Assert.True(scroller.Bounds.Height >= 200, $"The list is only {scroller.Bounds.Height} high.");
+        Assert.StartsWith("Roma could not save your last change.", Screen.SpokenName(error));
+        Assert.Equal("Assertive", Avalonia.Automation.AutomationProperties.GetLiveSetting(error).ToString());
     }
 
     [AvaloniaTheory]
