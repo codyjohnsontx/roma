@@ -168,7 +168,7 @@ public sealed class AccountScreenTests : ScreenTest
         await SignedIn();
         _server.Offline.Add("*");
         var screen = Start();
-        await Until(screen, () => _account!.Message is not null);
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Offline);
 
         Assert.DoesNotContain(screen.Texts, t => t.Contains("could not reach", StringComparison.Ordinal));
         screen.Click(SignedInMenu);
@@ -334,6 +334,8 @@ public sealed class AccountScreenTests : ScreenTest
         Seed(list => list.AddRoutineItem(Dec22, list.AddSection("Work").Id, "Inbox to zero", TimerSetup.Countdown(15)));
         var screen = await SignedIn(width, height);
         Pass(screen, TimeSpan.FromHours(1));
+        // The hour starts a sync. It must not still run when a test changes what the server answers.
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Synced);
         screen.Click("Timer for Inbox to zero");
         screen.Click("Start the timer for Inbox to zero");
         Assert.Equal("Inbox to zero | Countdown | 15:00", screen.TimerBar);
@@ -374,7 +376,7 @@ public sealed class AccountScreenTests : ScreenTest
 
         _server.Offline.Add("*");
         screen = Start(width, height);
-        await Until(screen, () => _account!.Message is not null);
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Offline);
         screen.Click(SignedInMenu);
         Draw("offline");
 
