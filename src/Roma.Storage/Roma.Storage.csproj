@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Roma.Core\Roma.Core.csproj" />
+    <ProjectReference Include="..\Roma.Data\Roma.Data.csproj" />
   </ItemGroup>
 </Project>
