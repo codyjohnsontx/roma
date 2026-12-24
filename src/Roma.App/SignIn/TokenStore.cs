@@ -36,10 +36,19 @@ public sealed class SystemTokenStore(string folder) : ITokenStore
         new StorageCreationPropertiesBuilder("sign-in.bin", folder)
             .WithMacKeyChain("Roma", "sign-in")
             .WithLinuxKeyring("com.roma.desktop", MsalCacheHelper.LinuxKeyRingDefaultCollection, "Roma sign-in",
-                new("Application", "com.roma.desktop"), new("Kind", "sign-in"))
+                LinuxKeyring.Application, LinuxKeyring.Kind)
             .Build());
 
-    public string? Read() => Try(() => Storage.ReadData() is { Length: > 0 } data ? Encoding.UTF8.GetString(data) : null);
+    public string? Read() => Try<string?>(() =>
+    {
+        if (Storage.ReadData() is { Length: > 0 } data)
+        {
+            return Encoding.UTF8.GetString(data);
+        }
+
+        // The library reads a sign-in as missing when the person dismisses the prompt to unlock the keyring.
+        return OperatingSystem.IsLinux() && LinuxKeyring.HasLockedSignIn() ? throw new TokenStoreException() : null;
+    });
 
     public void Write(string text) => Try(() =>
     {
