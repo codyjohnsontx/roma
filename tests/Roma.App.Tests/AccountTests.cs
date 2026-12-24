@@ -413,6 +413,125 @@ public sealed class AccountTests
         Assert.NotNull(await account.GetAccessToken());
     }
 
+    /// <summary>A sign-out that waits for the server until the returned source is completed. Later ones do not wait.</summary>
+    private async Task<(Task SigningOut, TaskCompletionSource Answer)> HeldSignOut(Account account)
+    {
+        var answer = _server.HoldRevoke = new TaskCompletionSource();
+        var signingOut = account.SignOut();
+        await Until(() => _server.Requests.Contains("/connect/revoke"));
+        _server.HoldRevoke = null;
+        return (signingOut, answer);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_sign_out_that_ends_late_leaves_a_newer_sign_in_alone(bool serverFails)
+    {
+        var account = await SignedIn();
+        _store.CannotClear = true;
+        var (first, answer) = await HeldSignOut(account);
+        _store.CannotClear = false;
+        await account.SignOut();
+        await account.SignIn();
+        var newer = _server.RefreshToken!;
+
+        if (serverFails)
+        {
+            _server.Answers["/connect/revoke"] = (HttpStatusCode.InternalServerError, "");
+        }
+
+        answer.SetResult();
+        await first;
+
+        Assert.True(account.IsSignedIn);
+        Assert.Null(account.Message);
+        Assert.Equal(newer, _server.RefreshToken);
+        Assert.Contains(newer, _store.Text);
+    }
+
+    [Fact]
+    public async Task A_failed_sign_out_that_ends_late_does_not_stop_a_sign_in_that_has_begun()
+    {
+        Func<Uri, Task<bool>> browser = _server.Browser;
+        var account = NewAccount(page => browser(page));
+        await account.SignIn();
+        _store.CannotClear = true;
+        var (first, answer) = await HeldSignOut(account);
+        _store.CannotClear = false;
+        await account.SignOut();
+        browser = _ => Task.FromResult(true);
+        var signingIn = account.SignIn();
+
+        answer.SetResult();
+        await first;
+
+        Assert.True(account.IsSigningIn);
+        account.CancelSignIn();
+        await signingIn;
+    }
+
+    [Fact]
+    public async Task A_second_sign_out_that_ends_late_does_not_stop_a_sign_in_that_has_begun()
+    {
+        Func<Uri, Task<bool>> browser = _server.Browser;
+        var account = NewAccount(page => browser(page));
+        await account.SignIn();
+        var screen = new HeldThread();
+        var late = screen.Begin(account.SignOut);
+        await Until(() => screen.IsWaiting);
+        await account.SignOut();
+        browser = _ => Task.FromResult(true);
+        var signingIn = account.SignIn();
+
+        await Until(() =>
+        {
+            screen.RunWaiting();
+            return late.IsCompleted;
+        });
+        await late;
+
+        Assert.True(account.IsSigningIn);
+        account.CancelSignIn();
+        await signingIn;
+    }
+
+    [Fact]
+    public async Task A_sign_out_the_server_did_not_hear_of_does_not_replace_a_newer_message()
+    {
+        Func<Uri, Task<bool>> browser = _server.Browser;
+        var account = NewAccount(page => browser(page));
+        await account.SignIn();
+        var (signingOut, answer) = await HeldSignOut(account);
+        browser = _ => Task.FromResult(false);
+        await account.SignIn();
+
+        _server.Answers["/connect/revoke"] = (HttpStatusCode.InternalServerError, "");
+        answer.SetResult();
+        await signingOut;
+
+        Assert.Equal("Roma could not open your browser.", account.Message);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_fails_late_says_nothing_about_a_newer_sign_in()
+    {
+        var account = await SignedIn();
+        var refreshing = await HeldRefresh(account);
+        var answer = _server.Hold!;
+        _server.Hold = null;
+        await account.SignOut();
+        await account.SignIn();
+
+        _server.Answers["/connect/token"] = (HttpStatusCode.InternalServerError, "");
+        answer.SetResult();
+
+        Assert.Null(await refreshing);
+        Assert.True(account.IsSignedIn);
+        Assert.Null(account.Message);
+        Assert.False(account.CanTryAgain);
+    }
+
     [Fact]
     public async Task Without_a_keyring_the_sign_in_lasts_until_Roma_closes()
     {
@@ -551,17 +670,7 @@ public sealed class AccountTests
         _store.CannotRead = true;
         var account = NewAccount();
         var screen = new HeldThread();
-        var before = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(screen);
-        Task starting;
-        try
-        {
-            starting = account.Start();
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(before);
-        }
+        var starting = screen.Begin(account.Start);
 
         // The keyring has refused, and the start has not heard of it yet.
         await Until(() => screen.IsWaiting);
@@ -589,6 +698,20 @@ public sealed class AccountTests
         public bool IsWaiting => !_waiting.IsEmpty;
 
         public override void Post(SendOrPostCallback d, object? state) => _waiting.Enqueue((d, state));
+
+        public Task Begin(Func<Task> work)
+        {
+            var before = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                return work();
+            }
+            finally
+            {
+                SetSynchronizationContext(before);
+            }
+        }
 
         public void RunWaiting()
         {

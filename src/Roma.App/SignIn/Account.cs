@@ -231,6 +231,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     public async Task<string?> GetAccessToken()
     {
         await _oneRefresh.WaitAsync();
+        var signOuts = _signOuts;
         try
         {
             if (!IsSignedIn)
@@ -244,11 +245,11 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             }
 
             IsChecking = true;
-            return await Refresh();
+            return await Refresh(signOuts);
         }
         catch (SignInException e)
         {
-            if (IsSignedIn)
+            if (IsSignedIn && _signOuts == signOuts)
             {
                 Message = $"{e.Message} Your list still works on this computer.";
                 CanTryAgain = true;
@@ -275,12 +276,13 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         SavedSignIn? left = null;
         var isCleared = true;
         var isSystemStoreClean = true;
+        var signOut = 0;
         try
         {
             // One step, so that a refresh which is ending cannot put a newer token in between.
             await UseStore(() =>
             {
-                _signOuts++;
+                signOut = ++_signOuts;
                 saved = Read(_store);
                 _store.Clear();
                 if (_store != _systemStore)
@@ -288,7 +290,10 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
                     isSystemStoreClean = TryClearSystemStore(out left);
                 }
             });
-            End(null);
+            if (IsSignedIn)
+            {
+                End(null);
+            }
         }
         catch (TokenStoreException)
         {
@@ -299,6 +304,11 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         var isLeftRevoked = left is not null && await TryRevoke(left.RefreshToken);
         if (!isCleared)
         {
+            if (_signOuts != signOut || !IsSignedIn)
+            {
+                return;
+            }
+
             if (isRevoked)
             {
                 // What is left in the store opens nothing any more.
@@ -310,19 +320,22 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
                 CanTryAgain = false;
             }
         }
-        else if (!isSystemStoreClean && !isLeftRevoked && IsSignedOut)
+        else if (!IsSignedOut || Message is not null)
+        {
+            // What the person did since then has its own message.
+        }
+        else if (!isSystemStoreClean && !isLeftRevoked)
         {
             Message = "You are signed out. Roma could not check this computer's password storage (keyring). If an earlier sign-in is still there, the next start will use it, and you can sign out then.";
         }
-        else if (((saved is not null && !isRevoked) || (left is not null && !isLeftRevoked)) && IsSignedOut)
+        else if ((saved is not null && !isRevoked) || (left is not null && !isLeftRevoked))
         {
             Message = "You are signed out on this computer. Roma could not tell the server, which ends this sign-in by itself within 14 days.";
         }
     }
 
-    private async Task<string?> Refresh()
+    private async Task<string?> Refresh(int signOuts)
     {
-        var signOuts = _signOuts;
         using var held = await LockStore();
         // Another copy of Roma may have refreshed, signed out or signed in again since this one last looked.
         var isSignedOutHere = false;

@@ -47,6 +47,9 @@ internal sealed class FakeServer : HttpMessageHandler
     /// <summary>When set, requests to the token route wait for it.</summary>
     public TaskCompletionSource? Hold { get; set; }
 
+    /// <summary>When set, requests to the revoke route wait for it.</summary>
+    public TaskCompletionSource? HoldRevoke { get; set; }
+
     public int Refreshes { get; private set; }
 
     /// <summary>Every token the app asked to end.</summary>
@@ -86,6 +89,7 @@ internal sealed class FakeServer : HttpMessageHandler
     {
         Assert.Equal(Address.Host, request.RequestUri!.Host);
         var path = request.RequestUri.AbsolutePath;
+        var hold = path == "/connect/token" ? Hold : path == "/connect/revoke" ? HoldRevoke : null;
         lock (Requests)
         {
             Requests.Add(path);
@@ -97,7 +101,7 @@ internal sealed class FakeServer : HttpMessageHandler
         }
 
         var form = request.Content is null ? [] : HttpUtility.ParseQueryString(await request.Content.ReadAsStringAsync(cancel));
-        if (path == "/connect/token" && Hold is { } hold)
+        if (hold is not null)
         {
             await hold.Task.WaitAsync(cancel);
         }
