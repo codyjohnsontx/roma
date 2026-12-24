@@ -218,15 +218,21 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
 
     bool ISyncScreen.StopTimer()
     {
-        // The time that has passed is counted first, because the timer may have ended by now.
-        ChangeTimer(engine => engine.Tick());
-        if (_engine.Current is not { State: TimerRunState.Running })
+        if (!IsRunning())
         {
             return false;
         }
 
-        ChangeTimer(engine => engine.Stop());
-        return _engine.Current is null;
+        // The time that has passed is counted first, because the timer may have ended by now.
+        ChangeTimer(engine => engine.Tick());
+        if (IsRunning())
+        {
+            ChangeTimer(engine => engine.Stop());
+        }
+
+        return !IsRunning();
+
+        bool IsRunning() => _engine.Current is { State: TimerRunState.Running };
     }
 
     /// <summary>Starts the timer the picker describes and closes the picker. A timer that is still going is stopped first.</summary>

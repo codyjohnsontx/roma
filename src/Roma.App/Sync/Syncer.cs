@@ -126,7 +126,7 @@ public sealed class Syncer : ObservableObject
     /// What the day list says about sync, or null. It is only for what the person should know or decide:
     /// being offline is normal and stays in the menu.
     /// </summary>
-    public string? Notice => _trouble is { } trouble && trouble != _closedTrouble
+    public string? Notice => OpenTrouble is { } trouble
         ? Explain(trouble)
         : _hasStoppedTimer
             ? "Your timer was stopped, because a timer is already running on another of your computers. Its focus time until then is logged."
@@ -134,12 +134,18 @@ public sealed class Syncer : ObservableObject
 
     public bool HasNotice => Notice is not null;
 
+    /// <summary>The notice only tells what happened. Nothing is wrong.</summary>
+    public bool IsNews => HasNotice && OpenTrouble is null;
+
     /// <summary>The notice asks whether the list should go to the account that is signed in now.</summary>
     public bool IsAskingWhoseList => _trouble == SyncStatus.OtherAccount;
 
     public bool CanCloseNotice => !IsAskingWhoseList;
 
     public string UseThisListText => $"Add this list to {Me}";
+
+    /// <summary>What is wrong and has not been closed by the person.</summary>
+    private SyncStatus? OpenTrouble => _trouble != _closedTrouble ? _trouble : null;
 
     private string Me => _account.Email ?? "this account";
 
@@ -237,7 +243,7 @@ public sealed class Syncer : ObservableObject
 
     public void CloseNotice()
     {
-        if (_trouble is not null && _trouble != _closedTrouble)
+        if (OpenTrouble is not null)
         {
             _closedTrouble = _trouble;
         }
@@ -636,6 +642,7 @@ public sealed class Syncer : ObservableObject
     {
         Changed(nameof(Notice));
         Changed(nameof(HasNotice));
+        Changed(nameof(IsNews));
         Changed(nameof(IsAskingWhoseList));
         Changed(nameof(CanCloseNotice));
         Changed(nameof(UseThisListText));

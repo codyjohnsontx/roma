@@ -22,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Roma.App.Tests" />
+    <InternalsVisibleTo Include="Roma.Sync.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Roma.Core\Roma.Core.csproj" />
