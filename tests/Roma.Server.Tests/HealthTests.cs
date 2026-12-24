@@ -21,19 +21,21 @@ public class HealthTests
     }
 
     [Fact]
-    public async Task Only_health_and_sign_in_are_reachable()
+    public async Task Only_health_sign_in_and_sync_are_reachable()
     {
         await using var server = TestServer.Create(TestServer.NoDatabase);
         var client = server.CreateClient();
 
-        foreach (var path in new[] { "/", "/sync/pull?since=0", "/swagger", "/openapi/v1.json" })
+        foreach (var path in new[] { "/", "/sync", "/swagger", "/openapi/v1.json" })
         {
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path, Cancel)).StatusCode);
         }
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/sync/push", null, Cancel)).StatusCode);
+        // Without a token the database is not even asked.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/sync/pull?since=0", Cancel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/sync/push", null, Cancel)).StatusCode);
         Assert.Equal(
-            ["/connect/authorize", "/connect/token", "/health"],
+            ["/connect/authorize", "/connect/token", "/health", "/sync/pull", "/sync/push"],
             server.Services.GetRequiredService<EndpointDataSource>().Endpoints
                 .Select(endpoint => Assert.IsType<RouteEndpoint>(endpoint).RoutePattern.RawText!).Order());
     }

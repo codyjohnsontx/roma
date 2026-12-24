@@ -23,6 +23,7 @@ builder.Services.AddDbContext<ServerDbContext>((services, options) =>
         });
 });
 builder.Services.AddSignIn();
+builder.Services.AddSync();
 
 var app = builder.Build();
 
@@ -42,8 +43,10 @@ if (app.Configuration[Settings.PublicHost] is { Length: > 0 } publicHost)
 }
 
 app.UseAuthentication();
+app.UseAuthorization();
 app.MapGet("/health", () => Health.Ok);
 app.MapSignIn();
+app.MapSync();
 
 if (bool.TryParse(app.Configuration[Settings.MigrateOnStart], out var migrate) && migrate)
 {

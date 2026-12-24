@@ -45,7 +45,7 @@ public abstract class PostgresDatabase : IAsyncLifetime
     /// <summary>Makes the database before each test, with its tables unless overridden.</summary>
     protected virtual Task Prepare() => Use(context => context.Database.MigrateAsync(Cancel));
 
-    public async ValueTask DisposeAsync()
+    public virtual async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
         if (_server is not null)
@@ -57,6 +57,14 @@ public abstract class PostgresDatabase : IAsyncLifetime
 
     /// <summary>Another server on the same database with the same settings, as after a restart.</summary>
     protected WebApplicationFactory<Program> NewServer(params (string Name, string? Value)[] changes) => TestServer.Create(_database, Google, changes);
+
+    /// <summary>A connection of its own, to hold locks that a request has to wait for.</summary>
+    protected async Task<NpgsqlConnection> Connect()
+    {
+        var connection = new NpgsqlConnection(_database);
+        await connection.OpenAsync(Cancel);
+        return connection;
+    }
 
     /// <summary>Runs with a new context made by the server itself, so nothing is read back from memory.</summary>
     protected async Task Use(Func<ServerDbContext, Task> action)

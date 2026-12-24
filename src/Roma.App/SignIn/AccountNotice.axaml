@@ -1,0 +1,21 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:signin="using:Roma.App.SignIn"
+             x:Class="Roma.App.SignIn.AccountNotice"
+             x:DataType="signin:Account">
+  <Border Classes="notice">
+    <Panel>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource RomaGap}" IsVisible="{Binding IsSigningIn}">
+        <TextBlock Name="Waiting" Text="{Binding Progress}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        <Button Grid.Column="1" Name="CancelSignIn" VerticalAlignment="Center" Click="OnCancel" Content="Cancel" AutomationProperties.Name="Cancel signing in" />
+      </Grid>
+      <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding IsSignedOut}">
+        <TextBlock Name="Problem" Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <WrapPanel ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
+          <Button Name="SignInAgain" Click="OnSignIn" Content="Sign in with Google" />
+          <Button Name="CloseNotice" Click="OnClose" Content="Close" AutomationProperties.Name="Close the sign-in message" />
+        </WrapPanel>
+      </StackPanel>
+    </Panel>
+  </Border>
+</UserControl>

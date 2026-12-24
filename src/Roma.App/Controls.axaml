@@ -1,0 +1,197 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- How Roma's buttons, check boxes and options are drawn, using the shared values in Look.axaml. -->
+
+  <!-- The keyboard focus ring. It is drawn inside the control's own bounds, where nothing clips it. -->
+  <FocusAdornerTemplate x:Key="RomaFocusAdorner">
+    <Border BorderBrush="{DynamicResource RomaAccentBrush}" BorderThickness="{DynamicResource RomaFocusThickness}" CornerRadius="{DynamicResource RomaControlRadius}" />
+  </FocusAdornerTemplate>
+
+  <!-- The focus ring of a control that is itself drawn in the accent colour, where the usual ring would not show. -->
+  <FocusAdornerTemplate x:Key="RomaInkFocusAdorner">
+    <Border BorderBrush="{DynamicResource RomaInkBrush}" BorderThickness="{DynamicResource RomaFocusThickness}" CornerRadius="{DynamicResource RomaControlRadius}" />
+  </FocusAdornerTemplate>
+
+  <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource RomaPanelBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RomaInkBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaControlLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaControlRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource RomaButtonPadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource RomaControlHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource RomaBodyFontSize}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FocusAdorner" Value="{StaticResource RomaFocusAdorner}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter"
+                          Background="{TemplateBinding Background}"
+                          BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}"
+                          CornerRadius="{TemplateBinding CornerRadius}"
+                          Padding="{TemplateBinding Padding}"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource RomaHoverBrush}" />
+    </Style>
+    <Style Selector="^:pressed">
+      <Setter Property="Background" Value="{DynamicResource RomaPressedBrush}" />
+    </Style>
+    <!-- A quiet button with no outline: the section header buttons and Delete. -->
+    <Style Selector="^.quiet">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource RomaMutedBrush}" />
+    </Style>
+    <Style Selector="^.quiet:pointerover">
+      <Setter Property="Background" Value="{DynamicResource RomaHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource RomaInkBrush}" />
+    </Style>
+    <Style Selector="^.quiet:pressed">
+      <Setter Property="Background" Value="{DynamicResource RomaPressedBrush}" />
+    </Style>
+    <Style Selector="^.icon">
+      <Setter Property="Padding" Value="{DynamicResource RomaIconButtonPadding}" />
+      <Setter Property="MinWidth" Value="{DynamicResource RomaControlHeight}" />
+    </Style>
+    <!-- The main button of a pop-up: Start in the timer picker. -->
+    <Style Selector="^.primary">
+      <Setter Property="Background" Value="{DynamicResource RomaAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RomaAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource RomaOnAccentBrush}" />
+      <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
+      <Setter Property="FocusAdorner" Value="{StaticResource RomaInkFocusAdorner}" />
+    </Style>
+    <Style Selector="^.primary:pointerover">
+      <Setter Property="Background" Value="{DynamicResource RomaAccentHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RomaAccentHoverBrush}" />
+    </Style>
+    <Style Selector="^.primary:pressed">
+      <Setter Property="Background" Value="{DynamicResource RomaAccentHoverBrush}" />
+    </Style>
+    <!-- A button that looks like the text it holds: an item's title, which opens its timer. -->
+    <Style Selector="^.text">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="{DynamicResource RomaTextButtonPadding}" />
+      <Setter Property="Margin" Value="{DynamicResource RomaTextButtonMargin}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="^.text:pointerover">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource RomaAccentBrush}" />
+    </Style>
+    <Style Selector="^.text:pressed">
+      <Setter Property="Background" Value="{DynamicResource RomaHoverBrush}" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
+  </ControlTheme>
+
+  <!-- One of a few options, of which at most one is chosen: Countdown or Rounds, and the presets of the timer picker. -->
+  <ControlTheme x:Key="{x:Type RadioButton}" TargetType="RadioButton">
+    <Setter Property="Background" Value="{DynamicResource RomaPanelBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RomaInkBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaControlLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaControlRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource RomaChoicePadding}" />
+    <Setter Property="MinHeight" Value="{DynamicResource RomaControlHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource RomaBodyFontSize}" />
+    <Setter Property="FocusAdorner" Value="{StaticResource RomaInkFocusAdorner}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <!-- The outline grows inwards when chosen, so the option keeps its size. -->
+        <Panel>
+          <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" />
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Margin="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+          <Border Name="Outline" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource RomaHoverBrush}" />
+    </Style>
+    <Style Selector="^:pressed">
+      <Setter Property="Background" Value="{DynamicResource RomaPressedBrush}" />
+    </Style>
+    <Style Selector="^:checked">
+      <Setter Property="Background" Value="{DynamicResource RomaChosenBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RomaAccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type CheckBox}" TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource RomaInkBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaBoxCheckRadius}" />
+    <Setter Property="MinHeight" Value="{DynamicResource RomaControlHeight}" />
+    <Setter Property="FontSize" Value="{DynamicResource RomaBodyFontSize}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FocusAdorner" Value="{StaticResource RomaFocusAdorner}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*" Background="{TemplateBinding Background}">
+          <Border Name="Box"
+                  Width="{DynamicResource RomaCheckSize}" Height="{DynamicResource RomaCheckSize}"
+                  Margin="4,0"
+                  VerticalAlignment="Center"
+                  Background="{DynamicResource RomaPanelBrush}"
+                  BorderBrush="{DynamicResource RomaControlLineBrush}"
+                  BorderThickness="2"
+                  CornerRadius="{TemplateBinding CornerRadius}">
+            <Path Name="Mark"
+                  Width="16" Height="16"
+                  IsVisible="False"
+                  Data="{DynamicResource RomaCheckIcon}"
+                  Stroke="{DynamicResource RomaOnDoneBrush}"
+                  StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" />
+          </Border>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Grid.Column="1"
+                            Margin="2,0,4,0"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#Box">
+      <Setter Property="BorderBrush" Value="{DynamicResource RomaInkBrush}" />
+    </Style>
+    <!-- A check that only shows a state, as on a past day: a thin ring, so it reads as a mark and not as a control. -->
+    <Style Selector="^:disabled /template/ Border#Box">
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="^:checked /template/ Border#Box">
+      <Setter Property="Background" Value="{DynamicResource RomaDoneBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RomaDoneBrush}" />
+    </Style>
+    <Style Selector="^:checked /template/ Path#Mark">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <!-- The round check of an item row. -->
+    <Style Selector="^.round">
+      <Setter Property="CornerRadius" Value="{DynamicResource RomaRoundCheckRadius}" />
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>

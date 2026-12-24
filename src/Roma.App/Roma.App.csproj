@@ -3,11 +3,26 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!--
+      The server people sign in to, such as https://roma.example.com. While it is empty the app has no
+      sign-in and makes no network call. Set it here for every build, or for one build with
+      -p:RomaServerAddress=https://roma.example.com on the command line.
+    -->
+    <RomaServerAddress></RomaServerAddress>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="RomaServerAddress" Value="$(RomaServerAddress)" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
+    <!-- Keeps the sign-in in the Keychain, behind DPAPI or in the Linux keyring. Nothing else in it is used. -->
+    <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Roma.App.Tests" />
+    <InternalsVisibleTo Include="Roma.Sync.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Roma.Core\Roma.Core.csproj" />
