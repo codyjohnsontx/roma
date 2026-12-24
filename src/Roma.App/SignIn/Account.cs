@@ -213,8 +213,12 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             _signIn = null;
         }
 
+        if (IsSignedOut)
+        {
+            await Start();
+        }
         // Cancelled while the sign-in was being saved, which can wait for a keyring to be unlocked.
-        if (cancel.IsCancellationRequested)
+        else if (cancel.IsCancellationRequested)
         {
             await SignOut();
         }

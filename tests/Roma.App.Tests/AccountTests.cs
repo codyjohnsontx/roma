@@ -690,6 +690,43 @@ public sealed class AccountTests
         Assert.Null(_server.RefreshToken);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_saved_sign_in_found_during_a_new_one_is_used_when_the_new_one_does_not_finish(bool isCancelled)
+    {
+        await SignedIn();
+        var browser = new TaskCompletionSource<bool>();
+        var account = NewAccount(_ => browser.Task);
+        var screen = new HeldThread();
+        var starting = screen.Begin(account.Start);
+        await Until(() => screen.IsWaiting);
+        var signingIn = account.SignIn();
+        await Until(() =>
+        {
+            screen.RunWaiting();
+            return starting.IsCompleted;
+        });
+        await starting;
+        Assert.True(account.IsSigningIn);
+
+        if (isCancelled)
+        {
+            account.CancelSignIn();
+        }
+
+        browser.SetResult(isCancelled);
+        await signingIn;
+
+        Assert.True(account.IsSignedIn);
+        Assert.Equal(FakeServer.Person, account.Email);
+        Assert.Null(account.Message);
+        Assert.Contains(_server.RefreshToken!, _store.Text);
+        await account.SignOut();
+        Assert.Null(_store.Text);
+        Assert.Null(_server.RefreshToken);
+    }
+
     /// <summary>A screen's thread that is busy: what is sent to it waits until the test lets it run.</summary>
     private sealed class HeldThread : SynchronizationContext
     {
