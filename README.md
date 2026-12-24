@@ -9,7 +9,7 @@ Today the app shows the day list: today's date and progress, and sections you ca
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
 - `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` and the timer row types in `Timers/`. No Avalonia or operating system references.
 - `src/Roma.Storage`: the local SQLite database, through EF Core, with its migrations.
-- `src/Roma.App`: screens shared by every platform. `Look.axaml` holds every colour (light and dark), font size, gap and corner, so the look is changed there.
+- `src/Roma.App`: screens shared by every platform. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.

@@ -1,6 +1,6 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- How Roma's buttons and check boxes are drawn. Every colour, size and gap comes from Look.axaml. -->
+  <!-- How Roma's buttons and check boxes are drawn, using the shared values in Look.axaml. -->
 
   <!-- The keyboard focus ring. It is drawn inside the control's own bounds, where nothing clips it. -->
   <FocusAdornerTemplate x:Key="RomaFocusAdorner">

@@ -1,6 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- The named styles the screens use. Every colour, size and gap comes from Look.axaml. -->
+  <!-- The named styles the screens use, built on the shared values in Look.axaml. -->
 
   <Style Selector="TextBlock">
     <Setter Property="FontSize" Value="{DynamicResource RomaBodyFontSize}" />
