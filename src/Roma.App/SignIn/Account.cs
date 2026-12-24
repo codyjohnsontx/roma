@@ -132,16 +132,19 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     /// <summary>Picks up the sign-in kept from the last start, if there is one.</summary>
     public async Task Start()
     {
-        SavedSignIn? saved;
-        try
+        var saved = await UseStore(() =>
         {
-            saved = await UseStore(() => Read(_store));
-        }
-        catch (TokenStoreException)
-        {
-            await UseStore(() => _store = new MemoryTokenStore());
-            return;
-        }
+            try
+            {
+                return Read(_store);
+            }
+            catch (TokenStoreException)
+            {
+                // In the same step, because a sign-in may be waiting to be saved.
+                _store = new MemoryTokenStore();
+                return null;
+            }
+        });
 
         if (saved is not null && IsSignedOut)
         {
@@ -309,7 +312,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
         else if (!isSystemStoreClean && !isLeftRevoked && IsSignedOut)
         {
-            Message = "You are signed out until you close Roma. Roma could not clear this computer's password storage (keyring). If an earlier sign-in is still in there, the next start uses it, and you can press Sign out then.";
+            Message = "You are signed out. Roma could not check this computer's password storage (keyring). If an earlier sign-in is still there, the next start will use it, and you can sign out then.";
         }
         else if (((saved is not null && !isRevoked) || (left is not null && !isLeftRevoked)) && IsSignedOut)
         {

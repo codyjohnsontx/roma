@@ -500,6 +500,69 @@ public sealed class AccountTests
     }
 
     [Fact]
+    public async Task A_sign_in_saved_while_the_start_finds_the_keyring_locked_is_kept()
+    {
+        _store.CannotRead = true;
+        var account = NewAccount();
+        var screen = new HeldThread();
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(screen);
+        Task starting;
+        try
+        {
+            starting = account.Start();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+
+        // The keyring has refused, and the start has not heard of it yet.
+        await Until(() => screen.IsWaiting);
+        await account.SignIn();
+        Assert.True(account.IsSignedIn, account.Message);
+        await Until(() =>
+        {
+            screen.RunWaiting();
+            return starting.IsCompleted;
+        });
+        await starting;
+
+        AccessTokenRunsOut();
+        Assert.NotNull(await account.GetAccessToken());
+        Assert.True(account.IsSignedIn);
+        await account.SignOut();
+        Assert.Null(_server.RefreshToken);
+    }
+
+    /// <summary>A screen's thread that is busy: what is sent to it waits until the test lets it run.</summary>
+    private sealed class HeldThread : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Run, object? State)> _waiting = new();
+
+        public bool IsWaiting => !_waiting.IsEmpty;
+
+        public override void Post(SendOrPostCallback d, object? state) => _waiting.Enqueue((d, state));
+
+        public void RunWaiting()
+        {
+            var before = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                while (_waiting.TryDequeue(out var next))
+                {
+                    next.Run(next.State);
+                }
+            }
+            finally
+            {
+                SetSynchronizationContext(before);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Signing_in_after_the_keyring_was_locked_clears_the_earlier_sign_in()
     {
         await SignedIn();
@@ -539,7 +602,7 @@ public sealed class AccountTests
 
         Assert.True(account.IsSignedOut);
         Assert.Null(_server.RefreshToken);
-        Assert.Contains("could not clear this computer's password storage", account.Message);
+        Assert.Contains("could not check this computer's password storage", account.Message);
         Assert.DoesNotContain("signed out on this computer", account.Message);
     }
 
@@ -559,7 +622,7 @@ public sealed class AccountTests
 
         Assert.True(account.IsSignedOut);
         Assert.Equal(!offline, _server.Revoked.Contains(earlier));
-        Assert.Equal(offline, account.Message?.Contains("could not clear this computer's password storage", StringComparison.Ordinal) ?? false);
+        Assert.Equal(offline, account.Message?.Contains("could not check this computer's password storage", StringComparison.Ordinal) ?? false);
     }
 
     [Fact]
