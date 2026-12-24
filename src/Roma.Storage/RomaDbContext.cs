@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Roma.Core.Days;
@@ -9,13 +10,15 @@ namespace Roma.Storage;
 /// <summary>
 /// The synced tables, and the local tables that stay on this computer. Saving stamps every local change
 /// to a synced row with this device's id and the per-field clock, and turns deletes into the deleted marker. Write through <see cref="DbContext.SaveChanges()"/>:
-/// ExecuteUpdate, ExecuteDelete and raw SQL skip the stamps.
+/// ExecuteUpdate, ExecuteDelete and raw SQL skip the stamps. The stamp also puts the row in the queue of rows to send,
+/// in the same transaction as the change. Only <see cref="LocalSyncStore"/>, which brings stamps from the server, saves without it.
 /// A row that changed since it was read fails with <see cref="DbUpdateConcurrencyException"/>; read it again in a new context.
 /// </summary>
 public sealed class RomaDbContext : DbContext
 {
     private readonly Guid _deviceId;
     private readonly TimeProvider _time;
+    private bool _isStamped;
 
     internal RomaDbContext(DbContextOptions<RomaDbContext> options, Guid deviceId, TimeProvider time)
         : base(options)
@@ -81,6 +84,20 @@ public sealed class RomaDbContext : DbContext
         }
     }
 
+    /// <summary>Saves rows that already have the stamps of the devices that changed them.</summary>
+    internal void SaveSynced()
+    {
+        _isStamped = true;
+        try
+        {
+            SaveChanges();
+        }
+        finally
+        {
+            _isStamped = false;
+        }
+    }
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         StampChanges();
@@ -100,6 +117,26 @@ public sealed class RomaDbContext : DbContext
     {
         SyncedModel.AddTables(modelBuilder);
         modelBuilder.Entity<RoutineCheck>().HasIndex(c => new { c.RoutineItemId, c.Day }).IsUnique();
+        foreach (var table in modelBuilder.Model.GetEntityTypes().Where(t => t.FindProperty(SyncColumns.FieldClock) is not null).ToList())
+        {
+            var row = modelBuilder.Entity(table.ClrType);
+            row.Property<SendState>(LocalColumns.SendState).HasConversion<string>();
+            row.Property<Dictionary<string, Guid>>(LocalColumns.FieldDevices).IsRequired().HasConversion(
+                devices => JsonSerializer.Serialize(devices, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<Dictionary<string, Guid>>(json, JsonSerializerOptions.Default)!,
+                // Replaced, never changed in place, like the clock.
+                new ValueComparer<Dictionary<string, Guid>>((a, b) => ReferenceEquals(a, b), d => d.GetHashCode(), d => d));
+        }
+
+        modelBuilder.Entity<SyncAccountRow>(account =>
+        {
+            account.ToTable("SyncAccount");
+            account.HasKey(a => a.Key);
+            account.Property(a => a.Key).ValueGeneratedNever();
+            // Two open copies of Roma may pull at once, and the second must not store a page that the first has passed.
+            account.Property(a => a.Since).IsConcurrencyToken();
+        });
+
         modelBuilder.Entity<LocalDevice>(device =>
         {
             device.ToTable(nameof(LocalDevice));
@@ -133,6 +170,11 @@ public sealed class RomaDbContext : DbContext
 
     private void StampChanges()
     {
+        if (_isStamped)
+        {
+            return;
+        }
+
         var now = _time.GetUtcNow().UtcDateTime;
         foreach (var entry in ChangeTracker.Entries().ToList())
         {
@@ -173,12 +215,22 @@ public sealed class RomaDbContext : DbContext
             times[field] = times.TryGetValue(field, out var last) && last >= now ? last.AddTicks(1) : now;
         }
 
+        var devices = entry.Property(LocalColumns.FieldDevices);
+        var writers = added ? [] : new Dictionary<string, Guid>((Dictionary<string, Guid>)devices.CurrentValue!);
+        foreach (var field in changed)
+        {
+            writers[field] = _deviceId;
+        }
+
         clock.CurrentValue = times;
+        devices.CurrentValue = writers;
+        entry.Property(LocalColumns.SendState).CurrentValue = SendState.Waiting;
         entry.Property(SyncColumns.DeviceId).CurrentValue = _deviceId;
     }
 
     private static bool IsClocked(string property) =>
-        property is not (SyncColumns.DeviceId or SyncColumns.ServerVersion or SyncColumns.FieldClock);
+        property is not (SyncColumns.DeviceId or SyncColumns.ServerVersion or SyncColumns.FieldClock
+            or LocalColumns.FieldDevices or LocalColumns.SendState);
 
     private void CheckMayWrite(EntityEntry entry, bool added)
     {

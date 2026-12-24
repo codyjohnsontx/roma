@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sync="using:Roma.App.Sync"
+             x:Class="Roma.App.Sync.SyncNotice"
+             x:DataType="sync:Syncer">
+  <Border Classes="notice">
+    <StackPanel Spacing="{DynamicResource RomaGap}">
+      <TextBlock Name="SyncProblem" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <WrapPanel ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
+        <Button Name="KeepApart" Click="OnSignOut" Content="Sign out" AutomationProperties.Name="Sign out and keep the lists apart" IsVisible="{Binding IsAskingWhoseList}" />
+        <Button Name="UseThisList" Click="OnUseThisList" AutomationProperties.Name="{Binding UseThisListText}" IsVisible="{Binding IsAskingWhoseList}">
+          <TextBlock Text="{Binding UseThisListText}" TextWrapping="Wrap" />
+        </Button>
+        <Button Name="CloseSyncNotice" Click="OnClose" Content="Close" AutomationProperties.Name="Close the sync message" IsVisible="{Binding CanCloseNotice}" />
+      </WrapPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

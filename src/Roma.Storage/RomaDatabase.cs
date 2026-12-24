@@ -60,6 +60,9 @@ public sealed class RomaDatabase
 
     internal TimeProvider Time => _time;
 
+    /// <summary>Held while this copy of Roma writes, so that the screen and sync do not get in each other's way.</summary>
+    internal Lock OneWriter { get; } = new();
+
     public RomaDbContext CreateContext() => new(_options, DeviceId, _time);
 
     private void Migrate()

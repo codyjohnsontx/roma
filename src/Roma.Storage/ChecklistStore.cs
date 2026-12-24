@@ -95,7 +95,28 @@ public sealed class ChecklistStore
         // The engine's changes to items and checks are in the checklist, so they are written as its changed fields.
         Save(update.Rows.Where(row => row is TimerRun or TimeEntry));
 
+    /// <summary>True while the checklist holds a change that is not saved, which it does after a failed <see cref="Save()"/>.</summary>
+    public bool HasUnsavedChanges
+    {
+        get
+        {
+            var rows = Rows(Checklist);
+            return rows.Count != _saved.Count || rows.Any(r => !r.Value.Equals(_saved.GetValueOrDefault(r.Key)));
+        }
+    }
+
+    /// <summary>For syncing the same database.</summary>
+    public LocalSyncStore Sync => new(_database);
+
     private void Save(IEnumerable<object> timerRows)
+    {
+        lock (_database.OneWriter)
+        {
+            SaveRows(timerRows);
+        }
+    }
+
+    private void SaveRows(IEnumerable<object> timerRows)
     {
         var rows = Rows(Checklist);
         using var context = _database.CreateContext();
@@ -135,6 +156,7 @@ public sealed class ChecklistStore
             return;
         }
 
+        using var held = _database.OneWriter.EnterScope();
         using var context = _database.CreateContext();
         // One statement that is safe to repeat, so a second copy of the app changing the same section does no harm.
         if (collapsed)

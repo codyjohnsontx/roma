@@ -6,8 +6,9 @@ using System.Text.Json;
 namespace Roma.App.SignIn;
 
 /// <summary>What the server gives for a finished sign-in or a refresh.</summary>
+/// <param name="AccountId">The server's fixed id for the account, from the identity token, or null if the server left it out.</param>
 /// <param name="Email">From the identity token, or null if the server left it out.</param>
-public sealed record Tokens(string AccessToken, TimeSpan Lifetime, string RefreshToken, string? Email)
+public sealed record Tokens(string AccessToken, TimeSpan Lifetime, string RefreshToken, string? AccountId, string? Email)
 {
     // Without this a record prints every value, and tokens must never reach a log.
     public override string ToString() => nameof(Tokens);
@@ -48,6 +49,9 @@ public sealed class SignInServer
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "RomaServerAddress").Value);
 
     public Uri Address { get; }
+
+    /// <summary>For the other routes of the same server.</summary>
+    internal HttpClient Http => _http;
 
     public static Uri? ParseAddress(string? text)
     {
@@ -122,11 +126,13 @@ public sealed class SignInServer
         {
             using var json = JsonDocument.Parse(await reply.Content.ReadAsStringAsync(CancellationToken.None));
             var root = json.RootElement;
+            var (accountId, email) = root.TryGetProperty("id_token", out var identity) ? ReadIdentity(identity.GetString()!) : default;
             return new Tokens(
                 Required(root, "access_token"),
                 TimeSpan.FromSeconds(root.GetProperty("expires_in").GetInt32()),
                 Required(root, "refresh_token"),
-                root.TryGetProperty("id_token", out var identity) ? ReadEmail(identity.GetString()!) : null);
+                accountId,
+                email);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -139,10 +145,10 @@ public sealed class SignInServer
         json.GetProperty(name).GetString() is { Length: > 0 } value ? value : throw new FormatException();
 
     /// <summary>
-    /// The email in an identity token. The token comes straight from the server over HTTPS, so its signature
-    /// proves nothing more (OpenID Connect Core 3.1.3.7), and the email is only shown, never used to decide anything.
+    /// The account id and the email in an identity token. The token comes straight from the server over HTTPS, so its signature
+    /// proves nothing more (OpenID Connect Core 3.1.3.7). The email is only shown, never used to decide anything.
     /// </summary>
-    private static string? ReadEmail(string identityToken)
+    private static (string? AccountId, string? Email) ReadIdentity(string identityToken)
     {
         var parts = identityToken.Split('.');
         if (parts.Length != 3)
@@ -151,7 +157,9 @@ public sealed class SignInServer
         }
 
         using var claims = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[1]));
-        return claims.RootElement.TryGetProperty("email", out var email) ? email.GetString() : null;
+        return (Text("sub"), Text("email"));
+
+        string? Text(string name) => claims.RootElement.TryGetProperty(name, out var value) ? value.GetString() : null;
     }
 
     private static async Task<string?> ErrorCode(HttpResponseMessage reply)

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Roma.App.Days;
+using Roma.App.Sync;
 
 namespace Roma.App.SignIn;
 
@@ -12,6 +13,13 @@ public enum AccountState
     SignedOut,
     SigningIn,
     SignedIn,
+}
+
+/// <summary>A token for one request, and the account it is for.</summary>
+public sealed record Access(string Token, string AccountId)
+{
+    // Without this a record prints every value, and tokens must never reach a log.
+    public override string ToString() => nameof(Access);
 }
 
 /// <summary>
@@ -75,6 +83,17 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             Changed(nameof(MenuName));
         }
     }
+
+    /// <summary>The server's fixed id for the account, or null while nobody is signed in or the server has not been asked yet.</summary>
+    public string? AccountId { get; private set; }
+
+    /// <summary>Whether the last <see cref="GetAccessToken"/> that failed could not reach the server at all.</summary>
+    internal bool IsOffline { get; private set; }
+
+    /// <summary>What syncs the list with this account, or null when nothing does.</summary>
+    public Syncer? Sync { get; internal set; }
+
+    internal SignInServer Server => server;
 
     /// <summary>What went wrong last, or null.</summary>
     public string? Message
@@ -181,7 +200,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             var code = await listener.WaitForCode(state, SignInLimit, time, cancel.Token);
             Progress = "Finishing the sign-in. The server can take a minute to wake up.";
             var tokens = await server.Exchange(code, verifier, listener.Address, cancel.Token);
-            var signIn = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email);
+            var signIn = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email, tokens.AccountId);
             await UseStore(() =>
             {
                 if (_store == _systemStore)
@@ -251,6 +270,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         {
             if (IsSignedIn && _signOuts == signOuts)
             {
+                IsOffline = e.InnerException is HttpRequestException;
                 Message = $"{e.Message} Your list still works on this computer.";
                 CanTryAgain = true;
             }
@@ -262,6 +282,20 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             IsChecking = false;
             _oneRefresh.Release();
         }
+    }
+
+    /// <summary>
+    /// <see cref="GetAccessToken"/> with the account the token is for. Null also when the person signed out while it was fetched.
+    /// </summary>
+    /// <param name="refused">A token that the server no longer accepts, so that it is not given again.</param>
+    public async Task<Access?> GetAccess(string? refused = null)
+    {
+        if (refused is not null && refused == _accessToken)
+        {
+            _accessToken = null;
+        }
+
+        return await GetAccessToken() is { } token && token == _accessToken && AccountId is { } id ? new Access(token, id) : null;
     }
 
     /// <summary>Signs out on this computer at once, then tells the server.</summary>
@@ -372,7 +406,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             return null;
         }
 
-        var next = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email ?? saved.Email);
+        var next = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email ?? saved.Email, tokens.AccountId ?? saved.AccountId);
         if (!await UseStore(() => Replace(saved, next, signOuts)))
         {
             // Signed out while the server was answering, so the new token must not outlive that.
@@ -420,6 +454,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     {
         _accessToken = tokens.AccessToken;
         _accessTokenEnd = time.GetUtcNow() + tokens.Lifetime;
+        AccountId = saved.AccountId;
         Email = saved.Email;
         Message = null;
     }
@@ -427,6 +462,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     private void End(string? message)
     {
         _accessToken = null;
+        AccountId = null;
         Email = null;
         Message = message;
         State = AccountState.SignedOut;
@@ -560,7 +596,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         return true;
     }
 
-    private sealed record SavedSignIn(Uri Server, string RefreshToken, string? Email)
+    private sealed record SavedSignIn(Uri Server, string RefreshToken, string? Email, string? AccountId = null)
     {
         // Without this a record prints every value, and tokens must never reach a log.
         public override string ToString() => nameof(SavedSignIn);

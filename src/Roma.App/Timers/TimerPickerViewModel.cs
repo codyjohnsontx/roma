@@ -26,6 +26,7 @@ public sealed class TimerPickerViewModel : ObservableObject
     private string _rounds;
     private bool _remember;
     private string? _stopsText;
+    private bool _isGone;
 
     internal TimerPickerViewModel(DayListViewModel list, ItemViewModel item)
     {
@@ -114,8 +115,24 @@ public sealed class TimerPickerViewModel : ObservableObject
 
     public string RememberText => $"Remember this setup for {Title}";
 
-    /// <summary>Which field is out of range and what it takes, or null when every field is fine.</summary>
-    public string? Problem => _isRounds
+    /// <summary>Another computer took the item off today's list while the picker was open.</summary>
+    public bool IsGone
+    {
+        get => _isGone;
+        internal set
+        {
+            if (value != _isGone)
+            {
+                _isGone = value;
+                FieldsChanged();
+            }
+        }
+    }
+
+    /// <summary>Why the timer cannot start: the item is gone, or which field is out of range and what it takes. Null when it can.</summary>
+    public string? Problem => _isGone
+        ? "This item was taken off today's list on another computer."
+        : _isRounds
         ? OutOfRange("Focus minutes", _focusMinutes, TimerSetup.MinMinutes, TimerSetup.MaxMinutes)
             ?? OutOfRange("Break minutes", _breakMinutes, TimerSetup.MinMinutes, TimerSetup.MaxMinutes)
             ?? OutOfRange("Rounds", _rounds, TimerSetup.MinRounds, MaxRounds)

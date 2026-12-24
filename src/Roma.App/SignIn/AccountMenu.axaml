@@ -21,13 +21,17 @@
               <TextBlock Name="Email" Text="{Binding Email}" FontWeight="{DynamicResource RomaStrongWeight}" TextWrapping="Wrap"
                          IsVisible="{Binding Email, Converter={x:Static ObjectConverters.IsNotNull}}" />
             </StackPanel>
-            <TextBlock Text="Checking with the server. It can take a minute to wake up." Classes="muted" TextWrapping="Wrap"
-                       IsVisible="{Binding IsChecking}" AutomationProperties.LiveSetting="Polite" />
-            <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <TextBlock Name="Message" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding !IsChecking}"
-                         AutomationProperties.LiveSetting="Polite" />
-              <Button Name="TryAgain" Click="OnTryAgain" Content="Try again" HorizontalAlignment="Stretch" IsVisible="{Binding CanTryAgain}" />
+            <StackPanel Spacing="{DynamicResource RomaSmallGap}">
+              <TextBlock Name="SyncStatus" Text="{Binding Sync.StatusText, FallbackValue=''}" TextWrapping="Wrap" />
+              <TextBlock Name="SyncDetail" Text="{Binding Sync.Detail, FallbackValue={x:Null}}" Classes="muted small" TextWrapping="Wrap"
+                         IsVisible="{Binding Sync.Detail, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
             </StackPanel>
+            <!-- Trouble that can pass by itself is in the line about sync above. -->
+            <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Name="Message" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding !CanTryAgain}"
+                         AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+            <Button Name="TryAgain" Click="OnTryAgain" Content="Try again" HorizontalAlignment="Stretch" IsVisible="{Binding Sync.CanTryAgain, FallbackValue=False}" />
             <Button Name="SignOut" Click="OnSignOut" Content="Sign out" HorizontalAlignment="Stretch" />
           </StackPanel>
 

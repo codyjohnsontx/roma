@@ -14,6 +14,20 @@ public partial class AccountMenu : UserControl
     public AccountMenu()
     {
         InitializeComponent();
+        TryAgain.PropertyChanged += (_, e) =>
+        {
+            // The button goes once a try has worked, also while the keyboard is on it.
+            if (e.Property == IsVisibleProperty && !TryAgain.IsVisible && Open.Flyout!.IsOpen)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Open.Flyout.IsOpen && !Menu.IsKeyboardFocusWithin)
+                    {
+                        SignOut.Focus(NavigationMethod.Directional);
+                    }
+                });
+            }
+        };
     }
 
     /// <summary>Puts the keyboard focus on the button.</summary>
@@ -41,7 +55,7 @@ public partial class AccountMenu : UserControl
         // The menu focuses its first button by itself, but without the ring that shows a keyboard user where they are.
         if (Open.Classes.Contains(":focus-visible"))
         {
-            Dispatcher.UIThread.Post(() => (_account!.IsSignedOut ? SignIn : Message.IsEffectivelyVisible && _account.CanTryAgain ? TryAgain : SignOut).Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.Post(() => (_account!.IsSignedOut ? SignIn : TryAgain.IsEffectivelyVisible ? TryAgain : SignOut).Focus(NavigationMethod.Tab));
         }
     }
 
@@ -52,15 +66,7 @@ public partial class AccountMenu : UserControl
         await _account!.SignIn();
     }
 
-    private async void OnTryAgain(object? sender, RoutedEventArgs e)
-    {
-        await _account!.GetAccessToken();
-        if (_account.IsSignedIn && _account.Message is null && Open.Flyout!.IsOpen)
-        {
-            // The button that was used is gone.
-            SignOut.Focus(NavigationMethod.Directional);
-        }
-    }
+    private async void OnTryAgain(object? sender, RoutedEventArgs e) => await (_account!.Sync?.TryAgain() ?? Task.CompletedTask);
 
     private async void OnSignOut(object? sender, RoutedEventArgs e) => await _account!.SignOut();
 }
