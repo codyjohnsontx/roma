@@ -11,7 +11,10 @@ public sealed record TimeEntry
     public required Guid Id { get; init; }
     public required Guid ItemId { get; init; }
     public required ItemKind ItemKind { get; init; }
+
+    /// <summary>The day the timer was started on, even when this segment ended on a later day.</summary>
     public required DateOnly Day { get; init; }
+
     public required DateTime StartedAtUtc { get; init; }
     public required DateTime EndedAtUtc { get; init; }
     public required int Seconds { get; init; }

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -5,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Roma.Core.Days;
 
 namespace Roma.App.Days;
 
@@ -15,6 +17,8 @@ namespace Roma.App.Days;
 public partial class DayListView : UserControl
 {
     private Window? _window;
+    private DayListViewModel? _followed;
+    private ItemViewModel? _pickerItem;
 
     public DayListView()
     {
@@ -27,7 +31,13 @@ public partial class DayListView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        (DataContext as DayListViewModel)?.WatchForNewDay();
+        _followed = DataContext as DayListViewModel;
+        if (_followed is not null)
+        {
+            _followed.PropertyChanged += OnListChanged;
+            _followed.FollowClock();
+        }
+
         _window = TopLevel.GetTopLevel(this) as Window;
         if (_window is not null)
         {
@@ -38,7 +48,13 @@ public partial class DayListView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        (DataContext as DayListViewModel)?.StopWatchingForNewDay();
+        if (_followed is not null)
+        {
+            _followed.StopFollowingClock();
+            _followed.PropertyChanged -= OnListChanged;
+            _followed = null;
+        }
+
         if (_window is not null)
         {
             _window.Activated -= OnWindowActivated;
@@ -46,8 +62,45 @@ public partial class DayListView : UserControl
         }
     }
 
-    // Coming back to the window is a good moment to notice that a new day has started.
-    private void OnWindowActivated(object? sender, EventArgs e) => (DataContext as DayListViewModel)?.ShowNewDay();
+    // Coming back to the window is a good moment to notice that a new day has started or a timer has ended.
+    private void OnWindowActivated(object? sender, EventArgs e) => (DataContext as DayListViewModel)?.CatchUp();
+
+    private void OnOpenTimer(object? sender, RoutedEventArgs e)
+    {
+        var item = Item(sender);
+        item.OpenTimer();
+        if (List.Picker is not null)
+        {
+            _pickerItem = item;
+        }
+    }
+
+    // However the picker closes, the keyboard goes back to the title it was opened from.
+    // Closing the past days puts it back on the button that opened them.
+    private void OnListChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DayListViewModel.Picker) && List.Picker is null && _pickerItem is { } item)
+        {
+            _pickerItem = null;
+            FocusOn(item, "OpenTimer");
+        }
+        else if (e.PropertyName == nameof(DayListViewModel.History) && _followed?.History is null)
+        {
+            Dispatcher.UIThread.Post(() => PastDays.Focus(MainView.FocusMethod(this)));
+        }
+    }
+
+    /// <summary>Focuses the title of an item, or the first button of the screen when the item's row is not showing.</summary>
+    internal void FocusItem(ItemKind kind, Guid id)
+    {
+        var item = List.Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == kind && i.Id == id);
+        if (item is null || FocusOn(item, "OpenTimer") is not { IsEffectivelyVisible: true })
+        {
+            PastDays.Focus(MainView.FocusMethod(this));
+        }
+    }
+
+    private void OnPastDays(object? sender, RoutedEventArgs e) => List.OpenHistory();
 
     private static SectionViewModel Section(object? sender) => (SectionViewModel)((Control)sender!).DataContext!;
 

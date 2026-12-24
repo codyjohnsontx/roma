@@ -2,7 +2,7 @@ namespace Roma.Core.Tests;
 
 /// <summary>
 /// A settable clock in a fixed time zone, so tests never read the real time or the machine's zone.
-/// Its timers fire when the clock is moved to or past their time.
+/// Its timers fire when the clock is moved to or past their time, the one that was due first before the others.
 /// </summary>
 internal sealed class TestClock(DateTimeOffset now, TimeZoneInfo zone) : TimeProvider
 {
@@ -18,7 +18,7 @@ internal sealed class TestClock(DateTimeOffset now, TimeZoneInfo zone) : TimePro
         set
         {
             _now = value;
-            foreach (var timer in _timers.Where(t => t.DueAt <= value).ToList())
+            foreach (var timer in _timers.Where(t => t.DueAt <= value).OrderBy(t => t.DueAt).ToList())
             {
                 timer.Fire();
             }

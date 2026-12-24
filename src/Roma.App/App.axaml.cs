@@ -24,7 +24,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Opens the database and makes the main window with the day list.
+    /// Opens the database and makes the main window with the day list and the past days.
     /// The window shows the reason instead when the database cannot be opened.
     /// </summary>
     public static MainWindow OpenMainWindow(string databasePath) => OpenMainWindow(databasePath, TimeProvider.System);
@@ -37,7 +37,7 @@ public partial class App : Application
         {
             var store = ChecklistStore.Load(RomaDatabase.Open(databasePath, time));
             var account = makeAccount?.Invoke(window);
-            window.Content = new DayListView { DataContext = new DayListViewModel(store, account) };
+            window.Content = new MainView { DataContext = new DayListViewModel(store, account) };
             if (account is not null)
             {
                 window.Opened += async (_, _) => await account.Start();

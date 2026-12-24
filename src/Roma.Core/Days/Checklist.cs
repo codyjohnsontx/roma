@@ -1,3 +1,5 @@
+using Roma.Core.Timers;
+
 namespace Roma.Core.Days;
 
 /// <summary>
@@ -5,9 +7,9 @@ namespace Roma.Core.Days;
 /// A day's list is computed from these rows, so a new day needs no job: asking for today after
 /// the day starts (<see cref="DayClock.DayStartsAt"/>) shows fresh routine items and carries
 /// unfinished one-off items over.
-/// Only today can be changed; past and future days are read-only. Sections are shared by every day.
+/// Only today can be changed by hand; past and future days are read-only. Sections are shared by every day.
 /// </summary>
-public sealed class Checklist
+public sealed partial class Checklist
 {
     private readonly List<Section> _sections;
     private readonly List<RoutineItem> _routineItems;
@@ -24,13 +26,18 @@ public sealed class Checklist
         IEnumerable<Section> sections,
         IEnumerable<RoutineItem> routineItems,
         IEnumerable<RoutineCheck> routineChecks,
-        IEnumerable<OneOffItem> oneOffItems)
+        IEnumerable<OneOffItem> oneOffItems,
+        IEnumerable<TimeEntry>? timeEntries = null)
     {
         Clock = new DayClock(time);
         _sections = [.. sections];
         _routineItems = [.. routineItems];
         _routineChecks = routineChecks.ToDictionary(c => c.Id);
         _oneOffItems = [.. oneOffItems];
+        foreach (var entry in timeEntries ?? [])
+        {
+            AddTimeEntry(entry);
+        }
     }
 
     public DayClock Clock { get; }
@@ -45,10 +52,13 @@ public sealed class Checklist
 
     public DayList GetToday() => GetDay(Today);
 
-    public DayList GetDay(DateOnly day)
+    public DayList GetDay(DateOnly day) => BuildDay(day, withStreaks: true);
+
+    // The streaks are left out for the summaries of the past days, which do not show them.
+    private DayList BuildDay(DateOnly day, bool withStreaks)
     {
         var sections = OrderedSections()
-            .Select(section => new DaySection(section.Id, section.Name, ItemsOn(day, section.Id)))
+            .Select(section => new DaySection(section.Id, section.Name, ItemsOn(day, section.Id, withStreaks)))
             .ToList();
         return new DayList(day, IsReadOnly(day), sections);
     }
@@ -158,26 +168,59 @@ public sealed class Checklist
     public void SetTimerSetup(DateOnly day, ItemKind kind, Guid itemId, TimerSetup? timerSetup)
     {
         CheckEditable(day);
+        SaveTimerSetup(day, kind, itemId, timerSetup);
+    }
+
+    /// <summary>Saves the setup of an item on <paramref name="day"/>, which the caller knows is today. Returns the changed row.</summary>
+    internal object SaveTimerSetup(DateOnly day, ItemKind kind, Guid itemId, TimerSetup? timerSetup)
+    {
         if (kind == ItemKind.Routine)
         {
             var item = VisibleRoutineItem(day, itemId);
-            _routineItems[_routineItems.IndexOf(item)] = item with { TimerSetup = timerSetup };
+            return _routineItems[_routineItems.IndexOf(item)] = item with { TimerSetup = timerSetup };
         }
-        else
-        {
-            var index = VisibleOneOffIndex(day, itemId);
-            _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
-        }
+
+        var index = VisibleOneOffIndex(day, itemId);
+        return _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
     }
 
-    private List<DayItem> ItemsOn(DateOnly day, Guid sectionId)
+    /// <summary>
+    /// Checks an item off on <paramref name="day"/>, the day its timer was started on. That day can already be past
+    /// when the timer ran across the start of a day or Roma notices late; this is the only write to a past day.
+    /// Returns the changed row, or null when the item is already done or is not on that day any more.
+    /// </summary>
+    internal object? CheckOffFinished(DateOnly day, ItemKind kind, Guid itemId, DateTime finishedAtUtc)
+    {
+        if (kind == ItemKind.Routine)
+        {
+            var check = CheckFor(itemId, day);
+            if (check.IsDone || !_routineItems.Any(i => i.Id == itemId && IsRoutineVisible(i, day)))
+            {
+                return null;
+            }
+
+            return _routineChecks[check.Id] = check with { IsDone = true, DoneAtUtc = finishedAtUtc };
+        }
+
+        var index = _oneOffItems.FindIndex(i => i.Id == itemId && i.DoneOn is null && i.ShowsOn(day));
+        return index < 0 ? null : _oneOffItems[index] = _oneOffItems[index] with { DoneOn = day };
+    }
+
+    private List<DayItem> ItemsOn(DateOnly day, Guid sectionId, bool withStreaks)
     {
         var routine = _routineItems
             .Where(i => i.SectionId == sectionId && IsRoutineVisible(i, day))
-            .Select(i => new DayItem(ItemKind.Routine, i.Id, i.Title, i.SortOrder, CheckOn(i.Id, day)?.IsDone == true, i.TimerSetup, 0));
+            .Select(i => new DayItem(ItemKind.Routine, i.Id, i.Title, i.SortOrder, IsRoutineDone(i, day), i.TimerSetup, 0)
+            {
+                LoggedSeconds = LoggedOn(ItemKind.Routine, i.Id, day),
+                Streak = withStreaks ? StreakOn(i, day) : null,
+            });
         var oneOff = _oneOffItems
             .Where(i => i.SectionId == sectionId && i.ShowsOn(day))
-            .Select(i => new DayItem(ItemKind.OneOff, i.Id, i.Title, i.SortOrder, i.DoneOn == day, i.TimerSetup, day.DayNumber - i.Day.DayNumber));
+            .Select(i => new DayItem(ItemKind.OneOff, i.Id, i.Title, i.SortOrder, i.DoneOn == day, i.TimerSetup, day.DayNumber - i.Day.DayNumber)
+            {
+                LoggedSeconds = LoggedOn(ItemKind.OneOff, i.Id, day),
+            });
         return [.. routine.Concat(oneOff).OrderBy(i => i.SortOrder).ThenBy(i => i.Kind).ThenBy(i => i.Id)];
     }
 

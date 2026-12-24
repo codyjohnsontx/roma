@@ -61,6 +61,8 @@ public sealed record OneOffItem
     public required int SortOrder { get; init; }
     public TimerSetup? TimerSetup { get; init; }
     public required DateOnly Day { get; init; }
+
+    /// <summary>The day it was done. A finished timer sets the day it was started on, even when it ended on a later day.</summary>
     public DateOnly? DoneOn { get; init; }
 
     public bool ShowsOn(DateOnly day) => Day <= day && (DoneOn is null || day <= DoneOn);
