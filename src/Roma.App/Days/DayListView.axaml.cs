@@ -34,7 +34,6 @@ public partial class DayListView : UserControl
         if (_followed is not null)
         {
             _followed.PropertyChanged += OnListChanged;
-            _followed.TimerEnding += OnTimerEnding;
             _followed.FollowClock();
         }
 
@@ -52,7 +51,6 @@ public partial class DayListView : UserControl
         {
             _followed.StopFollowingClock();
             _followed.PropertyChanged -= OnListChanged;
-            _followed.TimerEnding -= OnTimerEnding;
             _followed = null;
         }
 
@@ -73,15 +71,6 @@ public partial class DayListView : UserControl
         if (List.Picker is not null)
         {
             _pickerItem = item;
-            TimerPicker.FocusLength();
-        }
-    }
-
-    private void OnScrimPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (ReferenceEquals(e.Source, Scrim))
-        {
-            List.ClosePicker();
         }
     }
 
@@ -100,13 +89,13 @@ public partial class DayListView : UserControl
         }
     }
 
-    // The bar is about to go. If the keyboard is in it, it moves to the item that was timed.
-    private void OnTimerEnding(ItemKind kind, Guid id)
+    /// <summary>Focuses the title of an item, or the first button of the screen when the item's row is not showing.</summary>
+    internal void FocusItem(ItemKind kind, Guid id)
     {
-        if (TimerBar.IsKeyboardFocusWithin
-            && List.Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == kind && i.Id == id) is { } item)
+        var item = List.Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == kind && i.Id == id);
+        if (item is null || FocusOn(item, "OpenTimer") is not { IsEffectivelyVisible: true })
         {
-            Dispatcher.UIThread.Post(() => FocusOn(item, "OpenTimer"));
+            PastDays.Focus(MainView.FocusMethod(this));
         }
     }
 

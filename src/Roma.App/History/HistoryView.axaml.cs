@@ -65,13 +65,34 @@ public partial class HistoryView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             UpdateLayout();
-            var isStillThere = focused is { IsEffectivelyVisible: true } && this.IsVisualAncestorOf(focused);
-            if (DataContext is HistoryViewModel && !isStillThere && !FocusDay(day))
+            if (DataContext is HistoryViewModel && !IsFocusBesideThis() && !IsShowing(focused) && !FocusDay(day))
             {
                 FocusNewestDay();
             }
         });
     }
+
+    /// <summary>Puts the focus back where it last was in this view, or on the newest day when that is gone.</summary>
+    internal void TakeFocus()
+    {
+        UpdateLayout();
+        if (IsShowing(_focused))
+        {
+            _focused!.Focus(MainView.FocusMethod(this));
+        }
+        else if (!FocusDay(_focusedDay))
+        {
+            FocusNewestDay();
+        }
+    }
+
+    private bool IsShowing(Control? control) => control is { IsEffectivelyVisible: true } && this.IsVisualAncestorOf(control);
+
+    // The keyboard is in the timer bar, where a refresh of the days leaves it.
+    private bool IsFocusBesideThis() =>
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true } focused
+        && !this.IsVisualAncestorOf(focused)
+        && !focused.IsVisualAncestorOf(this);
 
     private void OnClose(object? sender, RoutedEventArgs e) => History.Close();
 

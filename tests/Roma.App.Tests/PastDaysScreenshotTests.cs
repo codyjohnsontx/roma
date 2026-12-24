@@ -1,6 +1,9 @@
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
+using Roma.App.Timers;
 using Xunit;
 
 namespace Roma.App.Tests;
@@ -57,6 +60,43 @@ public sealed class PastDaysScreenshotTests : PastDaysTest
 
         AssertDrawn(screen, $"history-days-{theme.ToLowerInvariant()}-{width}x{height}");
     }
+
+    [AvaloniaFact]
+    public void The_days_with_a_timer_running_at_the_smallest_size()
+    {
+        SeedNineDays();
+        var screen = Start("Light", 360, 400);
+        screen.Click("Timer for Practice guitar");
+        screen.Click("Start the timer for Practice guitar");
+        screen.Click("Past days");
+        Pass(screen, TimeSpan.FromSeconds(75));
+
+        Assert.Equal("Practice guitar | Countdown | 28:45", screen.TimerBar);
+        AssertDrawn(screen, "history-days-timer-light-360x400");
+        AssertTheBarCoversNothing(screen);
+
+        screen.OpenPastDay("Monday, December 21");
+        AssertTheBarCoversNothing(screen);
+    }
+
+    private static void AssertTheBarCoversNothing(Screen screen)
+    {
+        var bar = Place(screen, screen.Shown<TimerBarView>().Single());
+        Assert.True(new Rect(screen.Window.ClientSize).Contains(bar), $"The bar spans {bar}.");
+        var barButtons = screen.Shown<Button>(screen.Shown<TimerBarView>().Single()).ToList();
+        var rows = screen.Shown<Border>().Where(b => b.Classes.Contains("row")).ToList();
+        Assert.NotEmpty(rows);
+        foreach (var control in rows.Cast<Control>().Concat(screen.Shown<Button>().Except(barButtons)))
+        {
+            control.BringIntoView();
+            screen.Settle();
+            var place = Place(screen, control);
+            Assert.True(place.Y >= -0.5 && place.Bottom <= bar.Y + 0.5, $"{control.GetType().Name} \"{control.Name}\" spans {place}, and the bar starts at {bar.Y}.");
+        }
+    }
+
+    private static Rect Place(Screen screen, Control control) =>
+        new(control.TranslatePoint(default, screen.Window)!.Value, control.Bounds.Size);
 
     [AvaloniaTheory]
     [InlineData("Light", 600, 720, 21)]

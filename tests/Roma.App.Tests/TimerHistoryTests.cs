@@ -155,7 +155,7 @@ public sealed class TimerHistoryTests : PastDaysTest
     }
 
     [AvaloniaFact]
-    public void A_timer_goes_on_while_the_past_days_are_open_and_the_open_days_show_its_time_when_it_finishes()
+    public void The_bar_stays_while_the_past_days_are_open_and_the_open_days_show_its_time_when_it_finishes()
     {
         SeedNineDays();
         GoTo(Dec(23), 3, 45);
@@ -163,13 +163,14 @@ public sealed class TimerHistoryTests : PastDaysTest
         StartTimer(screen, "Practice guitar");
         screen.Click("Past days");
         Assert.Equal(8, screen.PastDays.Count);
-        // The bar belongs to today's list, which is out of the way.
-        Assert.Null(screen.TimerBar);
+        Assert.Equal("Practice guitar | Countdown | 30:00", screen.TimerBar);
 
         Pass(screen, TimeSpan.FromMinutes(20));
+        Assert.Equal("Practice guitar | Countdown | 10:00", screen.TimerBar);
         Assert.Equal("Tuesday, December 22 | 0 of 4 done \u00b7 1h logged", screen.PastDays[0]);
         Pass(screen, TimeSpan.FromMinutes(10));
 
+        Assert.Null(screen.TimerBar);
         Assert.Equal(9, screen.PastDays.Count);
         Assert.Equal("Tuesday, December 22 | 1 of 4 done \u00b7 1h 30m logged", screen.PastDays[0]);
         Assert.Equal(TimerRunState.Finished, SavedTimers().Single().State);
@@ -179,6 +180,73 @@ public sealed class TimerHistoryTests : PastDaysTest
         screen.Click("Back to today");
         Assert.Equal("Wednesday, December 23", screen.Date);
         Assert.Equal("5 of 7 days, 3h", screen.Streak("Practice guitar"));
+    }
+
+    [AvaloniaFact]
+    public void Pause_Resume_and_Stop_work_from_the_past_days()
+    {
+        SeedNineDays();
+        var screen = Start();
+        StartTimer(screen, "Practice guitar");
+        screen.Click("Past days");
+        Pass(screen, TimeSpan.FromMinutes(10));
+
+        screen.Click("Pause the timer");
+        Pass(screen, TimeSpan.FromMinutes(5));
+        Assert.Equal("Practice guitar | Countdown, paused | 20:00", screen.TimerBar);
+        Assert.Equal(TimerRunState.Paused, SavedTimers().Single().State);
+
+        screen.OpenPastDay("Monday, December 21");
+        screen.Click("Resume the timer");
+        Pass(screen, TimeSpan.FromMinutes(1));
+        Assert.Equal("Practice guitar | Countdown | 19:00", screen.TimerBar);
+        screen.Click("Stop the timer");
+
+        Assert.Null(screen.TimerBar);
+        Assert.Contains("Practice guitar: 660", SavedTime());
+        Assert.Equal("Monday, December 21", screen.PastDate);
+        Assert.Equal("Back to past days", screen.FocusedName);
+    }
+
+    [AvaloniaFact]
+    public void Stopping_the_timer_from_the_past_days_with_the_keyboard_goes_back_to_the_day_that_had_the_focus()
+    {
+        SeedNineDays();
+        var screen = Start();
+        StartTimer(screen, "Practice guitar");
+        screen.Click("Past days");
+        screen.Press(PhysicalKey.ArrowDown);
+        var sunday = screen.DayButton("Sunday, December 20");
+        Assert.Same(sunday, screen.Focused);
+        screen.Button("Stop the timer").Focus();
+
+        screen.Press(PhysicalKey.Enter);
+
+        Assert.Null(screen.TimerBar);
+        Assert.Same(sunday, screen.Focused);
+        Assert.True(screen.HasFocusOutline);
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal("Tuesday, December 22", screen.Date);
+    }
+
+    [AvaloniaFact]
+    public void The_keyboard_stays_in_the_bar_when_the_past_days_are_read_again_and_leaves_it_when_the_timer_finishes()
+    {
+        SeedNineDays();
+        GoTo(Dec(23), 3, 45);
+        var screen = Start();
+        StartTimer(screen, "Practice guitar");
+        screen.Click("Past days");
+        screen.DayButton("Sunday, December 20").Focus();
+        screen.Button("Stop the timer").Focus();
+
+        Pass(screen, TimeSpan.FromMinutes(20));
+        Assert.Equal(9, screen.PastDays.Count);
+        Assert.Equal("Stop the timer", screen.FocusedName);
+
+        Pass(screen, TimeSpan.FromMinutes(10));
+        Assert.Null(screen.TimerBar);
+        Assert.Same(screen.DayButton("Sunday, December 20"), screen.Focused);
     }
 
     [AvaloniaFact]
@@ -275,12 +343,14 @@ public sealed class TimerHistoryTests : PastDaysTest
 
         Pass(screen, TimeSpan.FromMinutes(10));
 
+        Assert.StartsWith("Roma could not save the timer, so the list and the timer are shown as they were last saved.", screen.SaveError);
         // The finish was not saved, so Tuesday is not checked and has no more time.
         Assert.Equal("Tuesday, December 22 | 0 of 4 done \u00b7 1h logged", screen.PastDays[0]);
 
         AllowNewTime();
         Pass(screen, Second);
 
+        Assert.Null(screen.SaveError);
         Assert.Equal("Tuesday, December 22 | 1 of 4 done \u00b7 1h 30m logged", screen.PastDays[0]);
     }
 
