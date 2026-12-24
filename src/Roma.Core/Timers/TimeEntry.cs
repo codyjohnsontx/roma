@@ -1,0 +1,23 @@
+using Roma.Core.Days;
+
+namespace Roma.Core.Timers;
+
+/// <summary>
+/// The time logged for one focus segment: a countdown, a focus round, or the part before a stop.
+/// Entries are only ever added, never changed.
+/// </summary>
+public sealed record TimeEntry
+{
+    public required Guid Id { get; init; }
+    public required Guid ItemId { get; init; }
+    public required ItemKind ItemKind { get; init; }
+    public required DateOnly Day { get; init; }
+    public required DateTime StartedAtUtc { get; init; }
+    public required DateTime EndedAtUtc { get; init; }
+    public required int Seconds { get; init; }
+
+    /// <summary>The device that logged the time, which is also the row's last writer.</summary>
+    public required Guid DeviceId { get; init; }
+
+    public required bool Finished { get; init; }
+}
