@@ -132,7 +132,7 @@ public sealed class TimerPickerViewModel : ObservableObject
 
     public string StartName => $"Start the timer for {Title}";
 
-    /// <summary>Which running timer Start will stop, or null when none is running.</summary>
+    /// <summary>Which running or paused timer Start will stop, or null when there is none.</summary>
     public string? StopsText
     {
         get => _stopsText;
