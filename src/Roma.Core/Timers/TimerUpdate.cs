@@ -17,6 +17,7 @@ public sealed record TimerEvent(TimerEventKind Kind, ItemKind ItemKind, Guid Ite
 /// <summary>
 /// What one call to the <see cref="TimerEngine"/> did. Save <paramref name="Rows"/> in order and in one
 /// transaction, so a crash keeps all of the call or none of it. A row can be listed twice; the later copy wins.
-/// The engine does not report them again, so after a failed save, save the same rows again before any later ones.
+/// The engine does not report them again, so after a failed save, load the timer and the checklist again and make
+/// a new engine from them before trying again.
 /// </summary>
 public sealed record TimerUpdate(IReadOnlyList<TimerEvent> Events, IReadOnlyList<object> Rows);

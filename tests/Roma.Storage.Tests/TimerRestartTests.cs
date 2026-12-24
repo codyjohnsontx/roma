@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Roma.Core.Days;
 using Roma.Core.Timers;
 using Xunit;
@@ -33,12 +34,8 @@ public class TimerRestartTests : TempDatabase
         Assert.Equal(TimerSetup.Countdown(30), context.RoutineItems.Single().TimerSetup);
     }
 
-    [Theory]
-    [InlineData("pause", TimerRunState.Paused, 0, false)]
-    [InlineData("stop", TimerRunState.Stopped, 720, false)]
-    [InlineData("finish", TimerRunState.Finished, 1800, true)]
-    public void A_timer_update_is_saved_when_another_writer_changes_its_rows_during_the_save(
-        string action, TimerRunState state, int seconds, bool done)
+    [Fact]
+    public void A_timer_update_that_conflicts_with_another_writer_fails_and_changes_nothing()
     {
         var database = Open();
         var list = new Checklist(Clock);
@@ -46,27 +43,26 @@ public class TimerRestartTests : TempDatabase
         var guitar = list.AddRoutineItem(list.Today, section.Id, "Guitar");
         Save(database, [section, guitar]);
         database.Save(new TimerEngine(list, database.DeviceId).Start(ItemKind.Routine, guitar.Id, TimerSetup.Countdown(30)));
-        Clock.Advance(TimeSpan.FromMinutes(action == "finish" ? 30 : 12));
+        Clock.Advance(TimeSpan.FromMinutes(12));
         var (engine, other) = (Load(database), Load(database));
         var racing = new RacingClock(Clock);
         var raced = RomaDatabase.Open(DbPath, racing);
 
         // The save reads the clock after it has read the stored rows and before it writes them.
-        racing.OnNextRead = () => database.Save(Act(other));
-        raced.Save(Act(engine));
+        racing.OnNextRead = () => database.Save(other.Pause());
+        Assert.Throws<DbUpdateConcurrencyException>(() => raced.Save(engine.Stop()));
 
-        Assert.Null(racing.OnNextRead);
-        using var context = Open().CreateContext();
-        Assert.Equal(state, context.TimerRuns.Single().State);
-        Assert.Equal(seconds, context.TimeEntries.ToList().Sum(e => e.Seconds));
-        Assert.Equal(done, context.RoutineChecks.ToList().Any(c => c.IsDone));
-
-        TimerUpdate Act(TimerEngine timer) => action switch
+        using (var context = Open().CreateContext())
         {
-            "pause" => timer.Pause(),
-            "stop" => timer.Stop(),
-            _ => timer.Tick(),
-        };
+            Assert.Equal(TimerRunState.Paused, context.TimerRuns.Single().State);
+            Assert.Empty(context.TimeEntries);
+        }
+
+        database.Save(Load(database).Stop());
+
+        using var after = Open().CreateContext();
+        Assert.Equal(TimerRunState.Stopped, after.TimerRuns.Single().State);
+        Assert.Equal(720, after.TimeEntries.Single().Seconds);
     }
 
     private sealed class RacingClock(TimeProvider clock) : TimeProvider

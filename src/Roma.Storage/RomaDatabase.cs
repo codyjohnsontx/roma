@@ -8,7 +8,6 @@ namespace Roma.Storage;
 /// <summary>The local database file, opened and migrated.</summary>
 public sealed class RomaDatabase
 {
-    private const int SaveAttempts = 5;
     private static readonly TimeSpan MigrationLockTimeout = TimeSpan.FromSeconds(30);
 
     private readonly DbContextOptions<RomaDbContext> _options;
@@ -122,36 +121,19 @@ public sealed class RomaDatabase
     }
 
     /// <summary>
-    /// Saves all rows of a timer update in one transaction. When another writer changes or adds one of the rows
-    /// during the save, it reads the rows again and retries, because the engine reports each update only once.
-    /// If it throws, nothing was saved; save the same update again before any later one.
+    /// Saves all rows of a timer update in one transaction. If it throws, for example because another writer changed
+    /// one of the rows during the save, nothing was saved. The engine and its list are then ahead of the database,
+    /// so load the timer and the list again before trying again.
     /// </summary>
     public void Save(TimerUpdate update)
     {
-        for (var attempt = 1; ; attempt++)
+        using var context = CreateContext();
+        foreach (var row in update.Rows)
         {
-            using var context = CreateContext();
-            foreach (var row in update.Rows)
-            {
-                context.Put(row);
-            }
-
-            try
-            {
-                context.SaveChanges();
-                return;
-            }
-            catch (DbUpdateException e) when (attempt < SaveAttempts && IsOtherWriter(e))
-            {
-            }
+            context.Put(row);
         }
-    }
 
-    private static bool IsOtherWriter(DbUpdateException e)
-    {
-        // A row that another writer added after this save looked for it breaks a unique constraint.
-        const int sqliteConstraint = 19;
-        return e is DbUpdateConcurrencyException || e.InnerException is SqliteException { SqliteErrorCode: sqliteConstraint };
+        context.SaveChanges();
     }
 }
 
