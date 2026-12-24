@@ -101,7 +101,7 @@ public sealed class ItemViewModel : ObservableObject
         }
     }
 
-    /// <summary>The tags as one phrase for screen readers, or null when there are none.</summary>
+    /// <summary>The tags and the streak line as one phrase for screen readers, or null when there are none.</summary>
     public string? TagsText
     {
         get
