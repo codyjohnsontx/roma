@@ -118,7 +118,7 @@ The two keys live in the environment so that they stay the same when the host re
 
 ### Sign-in
 
-The server uses [OpenIddict](https://documentation.openiddict.com/) and is the only part of Roma that talks to Google. The app will sign in like this:
+The server uses [OpenIddict](https://documentation.openiddict.com/) and is the only part of Roma that talks to Google. The app signs in like this:
 
 1. It listens on `http://127.0.0.1:<any free port>/` and opens the browser at `/connect/authorize` with the client id `roma-desktop`, the scopes `openid email offline_access` and an S256 PKCE challenge. No other redirect address is accepted, and there is no client secret.
 2. The person picks a Google account. Google must have verified its email. Someone who is not allowed in sees "Roma is not open for sign-up yet", and no account is made.
@@ -140,7 +140,7 @@ Both routes need the access token in an `Authorization: Bearer` header, and give
 - `POST /sync/push` takes `{"deviceId": ..., "rows": [...]}` with at most 500 rows and 1 MiB. It stores all of the rows or none, and replies 204. Sending the same push again changes nothing, so the app can repeat one whose reply never came.
 - `GET /sync/pull?since=<version>` replies `{"rows": [...], "serverVersion": ..., "hasMore": ...}` with at most 500 rows stored after that version, deleted ones included. The first pull uses 0, and each later one uses the last `serverVersion`. While `hasMore` is true, pull again. The app's own rows come back too, because another device's change may be merged into them.
 
-`since` belongs to one account id, the `sub` of the token, which the app can read in the identity token. When a sign-in gives another `sub` than before, `since` goes back to 0. If that is because the person's account was made again, the app then also pushes everything. It cannot wait for `unknown_version`, because the new account may already have reached the old number.
+`since` belongs to one account id, the `sub` of the token, which the app can read in the identity token. When a sign-in gives another `sub` than before, also because the person's account was made again, the app syncs nothing until the person [adds the list to that account](#sync-between-computers). Then `since` goes back to 0 and the app pushes everything. It cannot wait for `unknown_version`, because the new account may already have reached the old number.
 
 Known limit: the server cannot tell that an older backup of its database was restored. After a restore, every computer must start again from 0 and push everything, or it can miss rows without an error.
 

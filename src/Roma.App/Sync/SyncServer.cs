@@ -21,7 +21,7 @@ public sealed class SyncRefusedException(SyncError error) : Exception(error.Mess
     public SyncError Error { get; } = error;
 }
 
-/// <summary>The sync routes of Roma's server. The README of the server describes them.</summary>
+/// <summary>The sync routes of Roma's server. The Server section of the README describes them.</summary>
 public sealed class SyncServer(HttpClient http)
 {
     /// <exception cref="SyncUnreachableException">Nobody knows whether the rows were stored. Sending them again is safe.</exception>
