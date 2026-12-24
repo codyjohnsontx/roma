@@ -17,16 +17,14 @@ public class HealthTests
     [Theory]
     [InlineData(null)]
     [InlineData("Host=127.0.0.1;Port=1;Database=nothing-listens-here")]
-    public async Task Health_answers_with_no_working_database_and_says_it_did_not_check_one(string? connectionString)
+    public async Task Health_answers_with_no_working_database(string? connectionString)
     {
         await using var server = Server(connectionString);
 
         var reply = await server.CreateClient().GetAsync("/health", Cancel);
 
         Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
-        Assert.Equal(
-            """{"status":"ok","checks":"The server process is running and answers web requests.","doesNotCheck":"The database: whether one is set, can be reached or has its tables."}""",
-            await reply.Content.ReadAsStringAsync(Cancel));
+        Assert.Equal("""{"status":"ok"}""", await reply.Content.ReadAsStringAsync(Cancel));
     }
 
     [Fact]

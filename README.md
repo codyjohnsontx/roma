@@ -60,7 +60,7 @@ dotnet run --project src/Roma.Server --urls http://localhost:5080
 curl http://localhost:5080/health
 ```
 
-The health reply says that the server process is running. It does not check the database, and the server starts without one. The connection string goes in the environment variable `ConnectionStrings__Roma`. The server does not create or migrate the database when it starts.
+The reply is `{"status":"ok"}`, which means only that the server process is running. It does not check the database, and the server starts without one. The connection string goes in the environment variable `ConnectionStrings__Roma`. The server does not create or migrate the database when it starts.
 
 The database tests need a Postgres server. Each test makes its own database there and drops it afterwards, so the user must be allowed to create databases. Without `ROMA_TEST_POSTGRES` those tests are skipped, except in CI, where they fail.
 
