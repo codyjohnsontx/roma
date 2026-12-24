@@ -302,6 +302,84 @@ public class SyncedRowTests : TempDatabase
     }
 
     [Fact]
+    public void Changing_a_timer_setup_does_not_change_a_setup_shared_with_other_rows()
+    {
+        var database = Open();
+        var shared = TimerSetup.Countdown(30);
+        var first = Run(database.DeviceId) with { Setup = shared };
+        var second = Run(database.DeviceId) with { Setup = shared };
+
+        using (var context = database.CreateContext())
+        {
+            context.Put(first);
+            context.Put(second);
+            context.SaveChanges();
+            context.Put(first with { Setup = TimerSetup.FocusRounds(45, 5) });
+            context.SaveChanges();
+        }
+
+        Assert.Equal(TimerSetup.Countdown(30), shared);
+        using var reopened = Open().CreateContext();
+        Assert.Equal(TimerSetup.FocusRounds(45, 5), reopened.TimerRuns.Single(r => r.Id == first.Id).Setup);
+        Assert.Equal(TimerSetup.Countdown(30), reopened.TimerRuns.Single(r => r.Id == second.Id).Setup);
+    }
+
+    [Fact]
+    public void A_save_over_a_row_changed_since_it_was_read_fails_and_keeps_the_newer_clock()
+    {
+        var database = Open();
+        Put(database, Work);
+        using var stale = database.CreateContext();
+        stale.Put(Work with { SortOrder = 5 });
+        Clock.Advance(TimeSpan.FromHours(1));
+        Put(database, Work with { Name = "Home" });
+        var renamed = UtcNow;
+        Clock.Advance(TimeSpan.FromHours(1));
+
+        Assert.Throws<DbUpdateConcurrencyException>(() => stale.SaveChanges());
+
+        Assert.Equal(renamed, FieldClock(database, Work)["Name"]);
+        Assert.Equal("Home", Column<string>(database, Work, "Name"));
+        Assert.Equal(0, Column<int>(database, Work, "SortOrder"));
+    }
+
+    [Fact]
+    public void A_stale_save_fails_even_when_the_clock_has_not_moved()
+    {
+        var database = Open();
+        Put(database, Work);
+        using var stale = database.CreateContext();
+        stale.Put(Work with { Name = "Garden" });
+        Put(database, Work with { Name = "Home" });
+
+        Assert.Throws<DbUpdateConcurrencyException>(() => stale.SaveChanges());
+
+        Assert.Equal("Home", Column<string>(database, Work, "Name"));
+        Assert.Equal(DateTimeKind.Utc, FieldClock(database, Work)["Name"].Kind);
+    }
+
+    [Fact]
+    public void Changing_a_row_and_then_removing_it_records_both()
+    {
+        var database = Open();
+        Put(database, Work);
+        Clock.Advance(TimeSpan.FromHours(1));
+
+        using (var context = database.CreateContext())
+        {
+            var stored = context.Sections.Single();
+            context.Put(Work with { Name = "Home" });
+            context.Remove(stored);
+            context.SaveChanges();
+        }
+
+        Assert.Equal("Home", Column<string>(database, Work, "Name"));
+        Assert.True(Column<bool>(database, Work, SyncColumns.IsDeleted));
+        Assert.Equal(UtcNow, FieldClock(database, Work)["Name"]);
+        Assert.Equal(UtcNow, FieldClock(database, Work)[SyncColumns.IsDeleted]);
+    }
+
+    [Fact]
     public async Task Saving_asynchronously_stamps_too()
     {
         var database = Open();

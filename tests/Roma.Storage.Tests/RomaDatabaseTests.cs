@@ -110,6 +110,20 @@ public class RomaDatabaseTests : TempDatabase
         Assert.Empty(context.Database.GetPendingMigrations());
     }
 
+    [Fact]
+    public void Opening_waits_for_another_copy_even_when_no_migration_is_pending()
+    {
+        // The other copy may be a newer version that is about to add its own migration.
+        Open();
+
+        using (new FileStream(DbPath + ".lock", FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            var error = Assert.Throws<RomaDatabaseException>(() => RomaDatabase.Open(DbPath, Clock, TimeSpan.FromMilliseconds(300)));
+
+            Assert.Contains("another copy of Roma is updating it", error.Message);
+        }
+    }
+
     /// <summary>The state EF Core leaves in the file while it migrates, beside a table with data.</summary>
     private void LeaveMigrationLockRow() => Sql(
         """
