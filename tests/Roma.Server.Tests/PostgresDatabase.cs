@@ -55,6 +55,14 @@ public abstract class PostgresDatabase : IAsyncLifetime
     /// <summary>Another server on the same database with the same settings, as after a restart.</summary>
     protected WebApplicationFactory<Program> NewServer() => TestServer.Create(_database, Google);
 
+    /// <summary>A connection of its own, to hold locks that a request has to wait for.</summary>
+    protected async Task<NpgsqlConnection> Connect()
+    {
+        var connection = new NpgsqlConnection(_database);
+        await connection.OpenAsync(Cancel);
+        return connection;
+    }
+
     /// <summary>Runs with a new context made by the server itself, so nothing is read back from memory.</summary>
     protected async Task Use(Func<ServerDbContext, Task> action)
     {

@@ -14,6 +14,9 @@ public sealed class User
     public required string Email { get; init; }
 
     public DateTime CreatedAtUtc { get; init; }
+
+    /// <summary>The highest <c>ServerVersion</c> given to one of this person's rows. <see cref="SyncStore"/> explains it.</summary>
+    public long LastServerVersion { get; set; }
 }
 
 /// <summary>An email that may sign in while <see cref="Settings.SignUpMode"/> is AllowList.</summary>

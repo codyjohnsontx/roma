@@ -8,13 +8,13 @@ Today the app is only an empty window titled "Roma" that creates its local datab
 
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
 - `Roma.Server.slnx` holds the server and the projects it shares with the app, so building the app never builds the server.
-- `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` and the timer row types in `Timers/`. No Avalonia or operating system references.
+- `src/Roma.Core`: platform-free code, today the day model and rules in `Days/`, the timer row types in `Timers/`, and how synced rows merge in `Sync/`. No Avalonia or operating system references.
 - `src/Roma.Data`: how the synced rows map to tables, through EF Core. The app and the server share it, so it references no database driver.
 - `src/Roma.Storage`: the app's local SQLite database, with its migrations.
 - `src/Roma.App`: screens shared by every platform.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
-- `src/Roma.Server`: the sync server (ASP.NET Core): sign-in, and the same tables on Postgres with their migrations.
+- `src/Roma.Server`: the sync server (ASP.NET Core): sign-in, push and pull, and the same tables on Postgres with their migrations.
 - `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.
 - `tests/Roma.Storage.Tests`: storage tests on temporary database files.
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`).
@@ -53,7 +53,7 @@ dotnet ef migrations add <Name> --project src/Roma.Storage
 
 ## Server
 
-The server will sync the app's data between computers. So far it answers `GET /health` and signs people in. There is no sync yet, it is not deployed anywhere, and the app does not use it yet.
+The server signs people in and syncs the app's data between their computers. It is not deployed anywhere, and the app does not use it yet.
 
 It reads its settings from environment variables. If one is missing or cannot be used, the server does not start, and the error names it.
 
@@ -79,13 +79,58 @@ The server uses [OpenIddict](https://documentation.openiddict.com/) and is the o
 3. The browser returns to the app with a code, which works once, for 5 minutes. The app exchanges it at `/connect/token` for an access token (1 hour), a refresh token (14 days) and an identity token that holds the email.
 4. Each refresh gives a new refresh token and ends the old one. Using an old one again ends that whole sign-in. `/connect/revoke` ends a refresh token at sign-out.
 
-The allow list is checked at each sign-in and at each refresh, so someone taken off it can use the server for at most another hour. To add a person, run this on the database:
+The allow list is checked at each sign-in, at each refresh and at each sync request, so someone taken off it gets no more data at once. To add a person, run this on the database:
 
 ```sql
 INSERT INTO "AllowedUser" ("Email") VALUES ('friend@example.com');
 ```
 
 Sign-in works only over HTTPS. Behind a host that handles HTTPS itself, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so that the server knows the original address was HTTPS.
+
+### Sync
+
+Both routes need the access token in an `Authorization: Bearer` header, and give only the rows of the person it belongs to. The message types are in `src/Roma.Core/Sync`, for the app and the server.
+
+- `POST /sync/push` takes `{"deviceId": ..., "rows": [...]}` with at most 500 rows and 1 MiB. A text can have 10,000 characters. It stores all of the rows or none, and replies 204. Sending the same push again changes nothing, so the app can repeat one whose reply never came.
+- `GET /sync/pull?since=<version>` replies `{"rows": [...], "serverVersion": ..., "hasMore": ...}` with at most 500 rows stored after that version, deleted ones included. The first pull uses 0, and each later one uses the last `serverVersion`. While `hasMore` is true, pull again. The app's own rows come back too, because another device's change may be merged into them.
+
+A row names its table and id, and has the last change to each field:
+
+```json
+{
+  "table": "OneOffItem",
+  "id": "0198f3a2-6c1b-7d10-9c55-2f1f6d1c8a01",
+  "fields": {
+    "Title": { "value": "Call the bank", "changedAtUtc": "2026-12-24T09:00:00Z", "deviceId": "6f1c7c1e-7a55-4a53-8d3e-0c6a4a1b2c3d" }
+  }
+}
+```
+
+A field that has been empty since the row was made is left out. A row that the server may not have yet needs all its other fields. A pulled field keeps the time and the device it came with, also when the app sends it on.
+
+How changes come together:
+
+- Each field is merged on its own. The later change wins, and the higher device id breaks a tie. The order in which changes arrive makes no difference.
+- A deleted row stays deleted, also when another device edits it later.
+- A time entry is only ever added. If its id is already there, the stored one stays as it is.
+- Only the device that started a timer sends it. The same goes for the device that logged a time entry.
+- One timer runs per account. When two devices each start one offline, the first to reach the server keeps running. A paused timer, or one whose last phase must have ended by now, does not count. When a device stops one timer and starts another, it sends the stopped one first or in the same push.
+- A row may point at an item that is missing or deleted.
+
+A refused request changes nothing. The reply is `{"error": ..., "message": ...}`, with `table`, `id` and `field` when it is about one row.
+
+| Status and `error` | Meaning | What the app does |
+|---|---|---|
+| 401, no body | The access token is missing, has expired or was ended. | Refresh it and try again. If the refresh is refused, ask the person to sign in. |
+| 403 `not_allowed` | The account was deleted or taken off the allow list. | Stop syncing, keep the local data and say so. |
+| 400 `malformed`, `invalid_value` | The request or a value does not fit. | Do not repeat it. Keep the changes, log the message and show that sync has a problem. |
+| 400 `unknown_field` | The server does not know a table or field, so the app is newer than the server. | Keep the changes and try again after the server is updated. |
+| 413 `too_large` | More than 500 rows or 1 MiB. | Send the rows in smaller pushes, oldest change first. |
+| 409 `clock_ahead` | A change time is more than 5 minutes ahead of the server's clock. | Ask the person to correct the computer's clock, then give the unsent changes the current time and push again. |
+| 409 `timer_running` | Another timer is running. | Stop this device's own timer as usual, which logs its time, then push again and pull. |
+| 409 `other_device` | A timer or time entry of another device. | Leave that row out. Only its own device sends it. |
+| 409 `unknown_version` | The account never had the version in `since`, for example because it was made again. | Pull from 0, then push everything. |
+| No reply, or 5xx | The server is starting or has a problem. | Keep the changes and send the same push later. |
 
 ### Tests and image
 
@@ -97,7 +142,7 @@ ROMA_TEST_POSTGRES="Host=localhost;Username=postgres;Password=postgres" dotnet t
 docker stop roma-postgres
 ```
 
-In the sign-in tests the server runs unchanged and only Google's replies are fake. The fake is part of the test project, and no setting of the server can turn it on.
+In the sign-in and sync tests the server runs unchanged and only Google's replies are fake. The fake is part of the test project, and no setting of the server can turn it on.
 
 To build the container image and run it with the variables above in a file named `server.env`, one `NAME=value` on each line:
 

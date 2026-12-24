@@ -20,6 +20,7 @@ builder.Services.AddDbContext<ServerDbContext>((services, options) =>
         });
 });
 builder.Services.AddSignIn();
+builder.Services.AddSync();
 
 var app = builder.Build();
 
@@ -27,7 +28,9 @@ var app = builder.Build();
 Settings.Check(app.Configuration);
 
 app.UseAuthentication();
+app.UseAuthorization();
 app.MapGet("/health", () => Health.Ok);
 app.MapSignIn();
+app.MapSync();
 
 app.Run();
