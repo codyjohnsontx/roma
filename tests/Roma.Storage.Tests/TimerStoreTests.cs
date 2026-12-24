@@ -141,7 +141,9 @@ public class TimerStoreTests : TempDatabase
     public void The_timers_of_other_computers_are_found_apart_from_this_ones()
     {
         var (store, engine, guitar) = StoreWithItem();
-        Assert.Empty(store.LoadOtherTimers());
+        var none = store.LoadOtherTimers();
+        Assert.Null(none.AccountId);
+        Assert.Empty(none.Runs);
         store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
         var running = Elsewhere(TimerRunState.Running);
         var paused = Elsewhere(TimerRunState.Paused);
@@ -149,10 +151,36 @@ public class TimerStoreTests : TempDatabase
 
         store.Sync.ApplyPull("1", 0, new([.. new[] { running, paused, Elsewhere(TimerRunState.Stopped), Elsewhere(TimerRunState.Finished) }.Select(Pulled)], 4, HasMore: false));
 
-        Assert.Equal([running, paused], store.LoadOtherTimers().OrderBy(r => r.State));
+        Assert.Equal("1", store.LoadOtherTimers().AccountId);
+        Assert.Equal([running, paused], store.LoadOtherTimers().Runs.OrderBy(r => r.State));
         // This computer still goes on with its own timer only.
         Assert.Equal(store.DeviceId, store.LoadTimer()!.DeviceId);
         Assert.Equal(guitar, store.LoadTimer()!.ItemId);
+    }
+
+    [Fact]
+    public void Another_account_gets_the_list_without_the_unfinished_timers_of_other_computers()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        store.Save(engine.Stop());
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(15)));
+        var own = store.LoadTimer();
+        var stopped = Elsewhere(TimerRunState.Stopped);
+        store.Sync.Claim("1", null);
+        store.Sync.ApplyPull("1", 0, new([.. new[] { Elsewhere(TimerRunState.Running), Elsewhere(TimerRunState.Paused), stopped }.Select(Pulled)], 3, HasMore: false));
+
+        store.Sync.HandOver("1", null);
+        Assert.Equal(2, store.LoadOtherTimers().Runs.Count);
+
+        store.Sync.HandOver("2", null);
+        Assert.Equal("2", store.LoadOtherTimers().AccountId);
+        Assert.Empty(store.LoadOtherTimers().Runs);
+        Assert.Equal(own, store.LoadTimer());
+        using var context = Open().CreateContext();
+        Assert.Equal(stopped.Id, Assert.Single(context.TimerRuns.AsEnumerable(), r => r.DeviceId != store.DeviceId).Id);
+        Assert.Equal(300, Assert.Single(context.TimeEntries.AsEnumerable()).Seconds);
     }
 
     [Fact]

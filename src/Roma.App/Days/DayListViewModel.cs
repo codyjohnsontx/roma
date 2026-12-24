@@ -28,7 +28,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
 
     private ChecklistStore _store;
     private TimerEngine _engine;
-    private IReadOnlyList<TimerRun> _otherTimers;
+    private OtherTimers _otherTimers;
     private string? _timerSaveFailure;
     private bool _isFollowingClock;
     private ITimer? _dayTimer;
@@ -54,7 +54,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
         ChangeTimer(engine => engine.Tick());
         Refresh();
         Account?.Sync?.Screen = this;
-        // Another computer's timer shows only while somebody is signed in.
+        // Another computer's timer shows only while the list's own account is signed in.
         Account?.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(Account.State))
@@ -570,7 +570,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
 
     /// <summary>
     /// Shows the engine's timer in the bar, on its item's row and in the open picker, and sets the next tick.
-    /// Without one, the bar shows the timer that another computer runs, if there is one.
+    /// Without one, the bar shows the timer that another computer runs, if there is one. The picker warns of that one either way.
     /// </summary>
     private void ShowTimer()
     {
@@ -581,7 +581,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
         }
 
         _timedItem = run is null ? null : (run.ItemKind, run.ItemId);
-        var elsewhere = run is null ? ElsewhereTimer() : null;
+        var elsewhere = ElsewhereTimer();
         if (run is not null)
         {
             Timer.Show(TitleOf(run) ?? "An item that is no longer on the list", run.Setup, _engine.Phase!, _engine.TimeLeft, run.State == TimerRunState.Paused);
@@ -603,16 +603,18 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
 
         if (Picker is { } picker)
         {
-            picker.StopsText = picker.IsGone
+            var stops = run is null
                 ? null
-                : run is not null
-                    ? run.ItemKind == picker.ItemKind && run.ItemId == picker.ItemId
-                        ? "This item's timer is still going. Starting stops it, logs its focus time so far and starts again."
-                        : $"Starting stops the timer for \u201c{TitleOf(run) ?? "another item"}\u201d. Its focus time so far is logged and it stays unchecked."
-                    // A paused timer does not keep another computer from running one.
-                    : elsewhere is { IsPaused: false }
-                        ? "A timer is running on another of your computers. If it is still going when Roma next syncs, a timer you start here is stopped and its focus time is logged."
-                        : null;
+                : run.ItemKind == picker.ItemKind && run.ItemId == picker.ItemId
+                    ? "This item's timer is still going. Starting stops it, logs its focus time so far and starts again."
+                    : $"Starting stops the timer for \u201c{TitleOf(run) ?? "another item"}\u201d. Its focus time so far is logged and it stays unchecked.";
+            // A paused timer does not keep another computer from running one.
+            var warning = elsewhere is { IsPaused: false }
+                ? "A timer is running on another of your computers. If it is still going when Roma next syncs, a timer you start here is stopped and its focus time is logged."
+                : null;
+            picker.StopsText = picker.IsGone || (stops ?? warning) is null
+                ? null
+                : string.Join(" ", new[] { stops, warning }.OfType<string>());
         }
 
         // Only a running timer counts down. A paused one stays as it is until Resume, or until a sync says that it goes on elsewhere.
@@ -625,10 +627,10 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
     /// <summary>
     /// The timer that another of the person's computers runs, as it must stand now by this computer's clock, or null.
     /// It is read from the rows that sync stored, so it goes away by itself when its last phase must have ended.
-    /// Signed out, those rows can no longer change, so nothing is shown.
+    /// Unless the account that the list belongs to is signed in, those rows can no longer change, so nothing is shown.
     /// </summary>
     private TimerReading? ElsewhereTimer() =>
-        Account is { IsSignedIn: true } ? TimerReading.Latest(_otherTimers, Clock.UtcNow) : null;
+        Account?.AccountId is { } id && id == _otherTimers.AccountId ? TimerReading.Latest(_otherTimers.Runs, Clock.UtcNow) : null;
 
     private bool IsTimed(ItemViewModel item) => _engine.Current is { } run && run.ItemKind == item.Kind && run.ItemId == item.Id;
 

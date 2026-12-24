@@ -3,6 +3,7 @@ using Avalonia.Headless.XUnit;
 using Roma.App.Sync;
 using Roma.App.Timers;
 using Roma.Core.Timers;
+using Roma.Storage;
 using Xunit;
 
 namespace Roma.Sync.Tests;
@@ -14,6 +15,9 @@ namespace Roma.Sync.Tests;
 public sealed class OtherComputerTimerTests : SyncTest
 {
     private const string Elsewhere = "On another computer";
+    private const string Ben = "ben@example.com";
+    private const string Warning =
+        "A timer is running on another of your computers. If it is still going when Roma next syncs, a timer you start here is stopped and its focus time is logged.";
 
     [AvaloniaFact]
     public async Task It_shows_in_the_bar_without_buttons_and_counts_down_by_this_computers_clock()
@@ -138,9 +142,7 @@ public sealed class OtherComputerTimerTests : SyncTest
         await Syncs(mac, windows);
 
         windows.Screen.Click("Timer for Stretch");
-        Assert.Equal(
-            "A timer is running on another of your computers. If it is still going when Roma next syncs, a timer you start here is stopped and its focus time is logged.",
-            windows.Screen.PickerStops);
+        Assert.Equal(Warning, windows.Screen.PickerStops);
         windows.Screen.Click("Start the timer for Stretch");
         Assert.Equal("Stretch | Countdown | 25:00", windows.Screen.TimerBar);
         windows.Pass(TimeSpan.FromSeconds(2));
@@ -173,6 +175,35 @@ public sealed class OtherComputerTimerTests : SyncTest
         Assert.NotNull(windows.Screen.PickerTitle);
         Assert.Null(windows.Screen.PickerStops);
         Assert.Null(windows.Screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public async Task The_picker_warns_of_it_also_while_this_computer_has_its_own_timer()
+    {
+        const string Stops = "Starting stops the timer for \u201cStretch\u201d. Its focus time so far is logged and it stays unchecked.";
+        var (mac, windows) = await TwoComputersWith("Write report", "Stretch");
+        windows.StartTimer("Stretch");
+        windows.Screen.Click("Pause the timer");
+        await Syncs(windows, mac);
+        mac.StartTimer("Write report", minutes: 10);
+        await Syncs(mac, windows);
+        Assert.Equal("Stretch | Countdown, paused | 25:00", windows.Screen.TimerBar);
+        windows.Wire.IsCut = true;
+
+        windows.Screen.Click("Timer for Write report");
+        Assert.Equal($"{Stops} {Warning}", windows.Screen.PickerStops);
+        windows.Screen.Click("Cancel the timer");
+        windows.Screen.Click("Resume the timer");
+        windows.Screen.Click("Timer for Write report");
+        Assert.Equal($"{Stops} {Warning}", windows.Screen.PickerStops);
+        windows.Screen.Click("Cancel the timer");
+        windows.Screen.Click("Pause the timer");
+        windows.Screen.Click("Timer for Write report");
+
+        // The warning ends with the other timer, though the own one stands still.
+        windows.Pass(TimeSpan.FromMinutes(10));
+        Assert.Equal(Stops, windows.Screen.PickerStops);
+        Assert.Equal("Stretch | Countdown, paused | 25:00", windows.Screen.TimerBar);
     }
 
     [AvaloniaFact]
@@ -290,6 +321,85 @@ public sealed class OtherComputerTimerTests : SyncTest
 
         await windows.SignIn();
         Assert.Equal($"Write report | Countdown, paused | 25:00 | {Elsewhere}", windows.Screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public async Task Somebody_else_who_signs_in_here_does_not_see_it_and_is_not_warned()
+    {
+        var (mac, windows) = await TwoComputersWith("Write report", "Stretch");
+        mac.StartTimer("Write report");
+        await Syncs(mac, windows);
+        Assert.Equal($"Write report | Countdown | 25:00 | {Elsewhere}", windows.Screen.TimerBar);
+
+        await BenSignsInOn(windows);
+        Assert.Null(windows.Screen.TimerBar);
+        windows.Screen.Click("Timer for Stretch");
+        Assert.NotNull(windows.Screen.PickerTitle);
+        Assert.Null(windows.Screen.PickerStops);
+
+        await windows.Account.SignOut();
+        await windows.SignIn();
+        Assert.Equal($"Write report | Countdown | 25:00 | {Elsewhere}", windows.Screen.TimerBar);
+        Assert.Equal(Warning, windows.Screen.PickerStops);
+    }
+
+    [AvaloniaFact]
+    public async Task Adding_the_list_to_another_account_drops_it_and_keeps_this_computers_timer_and_all_logged_time()
+    {
+        var (mac, windows) = await TwoComputersWith("Write report", "Stretch");
+        mac.StartTimer("Write report");
+        Pass(TimeSpan.FromMinutes(1), mac, windows);
+        mac.Screen.Click("Stop the timer");
+        await Syncs(mac, windows);
+        windows.StartTimer("Stretch");
+        Pass(TimeSpan.FromMinutes(1), mac, windows);
+        windows.Screen.Click("Stop the timer");
+        windows.StartTimer("Stretch");
+        windows.Screen.Click("Pause the timer");
+        await Syncs(windows, mac);
+        mac.StartTimer("Write report");
+        mac.Screen.Click("Pause the timer");
+        await Syncs(mac, windows);
+        var logged = windows.TimeEntries();
+        Assert.Equal([60, 60], logged.Select(e => e.Seconds));
+        Assert.Contains(windows.Timers(), t => t.DeviceId == mac.Database.DeviceId && t.State == TimerRunState.Paused);
+
+        await BenSignsInOn(windows);
+        windows.Screen.Click($"Add this list to {Ben}");
+        await windows.Until(() => windows.Sync.Status == SyncStatus.Synced);
+
+        Assert.Equal("Stretch | Countdown, paused | 25:00", windows.Screen.TimerBar);
+        Assert.Equal(logged.Select(e => e.Id).Order(), windows.TimeEntries().Select(e => e.Id).Order());
+        windows.Screen.Click("Stop the timer");
+        Assert.Null(windows.Screen.TimerBar);
+
+        // The first account's own computer still has its timer.
+        await mac.Syncs();
+        Assert.Equal("Write report | Countdown, paused | 25:00", mac.Screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public async Task It_goes_away_when_another_open_copy_has_given_the_list_to_somebody_else()
+    {
+        var (mac, windows) = await TwoComputersWith("Write report");
+        mac.StartTimer("Write report");
+        mac.Screen.Click("Pause the timer");
+        await Syncs(mac, windows);
+        Assert.NotNull(windows.Screen.TimerBar);
+
+        ChecklistStore.Load(windows.Database).Sync.HandOver("bens-id", Ben);
+
+        Assert.Equal(SyncStatus.OtherAccount, await windows.TriesToSync());
+        Assert.Null(windows.Screen.TimerBar);
+    }
+
+    private async Task BenSignsInOn(Computer computer)
+    {
+        await Sql($"""INSERT INTO "AllowedUser" ("Email") VALUES ({Ben})""");
+        await computer.Account.SignOut();
+        Google.Person = Roma.Server.Tests.FakeGoogle.Someone(Ben, "2002");
+        await computer.Account.SignIn();
+        await computer.Until(() => computer.Sync.Status == SyncStatus.OtherAccount);
     }
 
     /// <summary>Two synced computers with these items in "Work".</summary>

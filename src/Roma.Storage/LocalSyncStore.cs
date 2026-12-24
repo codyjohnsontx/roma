@@ -68,6 +68,7 @@ public sealed class LocalSyncStore(RomaDatabase database)
 
     /// <summary>
     /// Gives the list to this account, whoever had it before, and syncs it from the beginning as <see cref="StartOver(string)"/> does.
+    /// The unfinished timers of the first account's other computers are dropped here, because the new account never hears of them.
     /// This is only for the person's own answer.
     /// </summary>
     public void HandOver(string accountId, string? email) => Use(context =>
@@ -80,6 +81,10 @@ public sealed class LocalSyncStore(RomaDatabase database)
         else if (account.AccountId != accountId)
         {
             account.LastSyncedAtUtc = null;
+            var deviceId = database.DeviceId;
+            context.TimerRuns
+                .Where(r => r.DeviceId != deviceId && (r.State == TimerRunState.Running || r.State == TimerRunState.Paused))
+                .ExecuteDelete();
         }
 
         account.AccountId = accountId;
