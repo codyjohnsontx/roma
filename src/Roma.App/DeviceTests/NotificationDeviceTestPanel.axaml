@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Roma.App.DeviceTests.NotificationDeviceTestPanel">
+  <StackPanel Margin="16" Spacing="12">
+    <TextBlock FontWeight="Bold" Text="Device test: Mac notifications (temporary)" />
+    <TextBlock TextWrapping="Wrap"
+               Text="Asks macOS for notification permission, then schedules a notification with sound. It is due about 10 seconds after the line &quot;Notification accepted for delivery&quot; appears below, which shows the due time. To test delivery while Roma is not running, wait for that line, then quit Roma before the due time." />
+    <Button x:Name="RunButton"
+            Content="Ask permission and notify in 10 s"
+            Click="OnRunClick" />
+    <TextBlock FontWeight="Bold" Text="Result" />
+    <SelectableTextBlock x:Name="ResultText" TextWrapping="Wrap" Text="Not run yet." />
+  </StackPanel>
+</UserControl>
