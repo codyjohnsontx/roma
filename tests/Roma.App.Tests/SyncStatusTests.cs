@@ -111,6 +111,28 @@ public sealed class SyncStatusTests : ScreenTest
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Started_offline_the_status_tells_the_last_sync_of_the_signed_in_account_only(bool isOwnList)
+    {
+        await SignedIn();
+        Quit();
+        if (!isOwnList)
+        {
+            Sql("UPDATE SyncAccount SET AccountId = '2', Email = 'ben@example.com'");
+        }
+
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        _server.Offline.Add("*");
+        var screen = Start();
+        await Until(screen, SyncStatus.Offline);
+
+        var detail = Sync.Detail!;
+        Assert.Equal(isOwnList, detail.EndsWith(" Last synced 5 min ago.", StringComparison.Ordinal));
+        Assert.Equal(isOwnList, detail.Contains("Last synced", StringComparison.Ordinal));
+    }
+
     [AvaloniaFact]
     public async Task A_message_can_be_closed_with_the_keyboard_and_comes_back_only_for_new_trouble()
     {

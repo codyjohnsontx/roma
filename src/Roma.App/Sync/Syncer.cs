@@ -47,14 +47,15 @@ public sealed class Syncer : ObservableObject
     private bool _runAgain;
     private bool _changedWhileRunning;
     private bool _isScreenBehind;
+    // The account and server version that the screen shows, or will show once it is no longer behind.
+    private (string AccountId, long Since)? _screenVersion;
     private bool _isPushHalted;
     private int _failures;
     private DateTimeOffset _lastBeat;
     private DateTimeOffset? _due;
 
     private SyncStatus _status;
-    private DateTimeOffset? _lastSynced;
-    private string? _listOwner;
+    private SyncAccount? _list;
     private SyncStatus? _trouble;
     private SyncStatus? _closedTrouble;
     private bool _hasStoppedTimer;
@@ -109,8 +110,8 @@ public sealed class Syncer : ObservableObject
     {
         SyncStatus.WakingServer => "It can take a minute. Your list works meanwhile.",
         // Without an access token the sign-in knows best what went wrong.
-        SyncStatus.Offline => $"{_account.Message ?? "Your changes are kept on this computer and sent later."}{LastSynced()}",
-        SyncStatus.ServerTrouble => $"{_account.Message ?? "It is starting or has a problem. Roma tries again by itself."}{LastSynced()}",
+        SyncStatus.Offline => $"{_account.Message ?? "Your changes are kept on this computer and sent later."}{LastSyncedText()}",
+        SyncStatus.ServerTrouble => $"{_account.Message ?? "It is starting or has a problem. Roma tries again by itself."}{LastSyncedText()}",
         SyncStatus.ServerTooOld => "The server is older than this version of Roma. Your changes are kept here and sent once it is updated.",
         _ => Explain(Status),
     };
@@ -146,6 +147,9 @@ public sealed class Syncer : ObservableObject
 
     /// <summary>What is wrong and has not been closed by the person.</summary>
     private SyncStatus? OpenTrouble => _trouble != _closedTrouble ? _trouble : null;
+
+    /// <summary>When the list was last synced with the account that is signed in now, or null.</summary>
+    private DateTimeOffset? LastSynced => _list is { } list && list.Id == _account.AccountId ? list.LastSyncedAtUtc : null;
 
     private string Me => _account.Email ?? "this account";
 
@@ -292,6 +296,7 @@ public sealed class Syncer : ObservableObject
         if (!_account.IsSignedIn)
         {
             Stop();
+            _list = null;
             _hasStoppedTimer = false;
             _closedTrouble = null;
             SetTrouble(null);
@@ -404,12 +409,13 @@ public sealed class Syncer : ObservableObject
 
     private async Task<SyncStatus> Sync(CancellationToken cancel)
     {
+        // Before the server is asked, so that the status can tell the time of the last sync when it cannot be reached.
+        _list = await Task.Run(_store.GetAccount, cancel);
         var access = await Waiting(() => GetAccess(cancel));
         var email = _account.Email;
         var isMine = await Task.Run(() => _store.Claim(access.AccountId, email), cancel);
         var list = (await Task.Run(_store.GetAccount, cancel))!;
-        _lastSynced = list.LastSyncedAtUtc;
-        _listOwner = list.Email;
+        _list = list;
         if (!isMine)
         {
             return SyncStatus.OtherAccount;
@@ -425,7 +431,7 @@ public sealed class Syncer : ObservableObject
         if (trouble is null)
         {
             await Task.Run(() => _store.SetSynced(access.AccountId), cancel);
-            _lastSynced = _time.GetUtcNow();
+            _list = list with { LastSyncedAtUtc = _time.GetUtcNow().UtcDateTime };
         }
 
         return trouble ?? SyncStatus.Synced;
@@ -511,6 +517,10 @@ public sealed class Syncer : ObservableObject
                     throw new SyncUnreachableException(isOffline: false);
                 }
 
+                // Another open copy of Roma on this computer may have pulled since the screen was last read.
+                _isScreenBehind |= _screenVersion != (accountId, list.Since);
+                _screenVersion = (accountId, list.Since);
+
                 PullReply page;
                 try
                 {
@@ -533,9 +543,13 @@ public sealed class Syncer : ObservableObject
                         throw new SyncUnreachableException(isOffline: false);
                     }
                 }
-                else if (!page.HasMore)
+                else
                 {
-                    return hasStartedOver;
+                    _screenVersion = (accountId, page.ServerVersion);
+                    if (!page.HasMore)
+                    {
+                        return hasStartedOver;
+                    }
                 }
             }
         }
@@ -651,7 +665,7 @@ public sealed class Syncer : ObservableObject
     private string? Explain(SyncStatus status) => status switch
     {
         SyncStatus.OtherAccount =>
-            $"The list on this computer belongs to {(_listOwner is null || _listOwner == _account.Email ? "another account" : _listOwner)}, and you are signed in as {Me}. "
+            $"The list on this computer belongs to {(_list?.Email is not { } owner || owner == _account.Email ? "another account" : owner)}, and you are signed in as {Me}. "
             + "Roma keeps the two apart and syncs nothing until you decide.",
         SyncStatus.WrongClock =>
             "This computer's clock is ahead, so your changes cannot be synced. Correct the date and time in the system settings, and Roma sends them.",
@@ -661,11 +675,11 @@ public sealed class Syncer : ObservableObject
         _ => null,
     };
 
-    private string LastSynced() => _lastSynced is null ? "" : $" Last synced {Ago()}.";
+    private string LastSyncedText() => LastSynced is null ? "" : $" Last synced {Ago()}.";
 
     private string Ago()
     {
-        var ago = _lastSynced is { } last ? _time.GetUtcNow() - last : TimeSpan.Zero;
+        var ago = LastSynced is { } last ? _time.GetUtcNow() - last : TimeSpan.Zero;
         return ago switch
         {
             { TotalMinutes: < 1 } => "just now",

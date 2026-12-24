@@ -211,5 +211,40 @@ public sealed class SyncScreenTests : SyncTest
         Assert.Equal(SyncStatus.Synced, await syncing);
     }
 
+    [AvaloniaFact]
+    public async Task A_second_copy_on_the_same_computer_shows_what_the_first_one_has_pulled()
+    {
+        var (mac, windows) = await TwoComputers();
+        var copy = await SecondCopy(windows);
+        await copy.Syncs();
+        var shown = new CountingScreen(copy.Sync.Screen!);
+        copy.Sync.Screen = shown;
+        mac.AddItem("Work", "Call the bank");
+        await mac.Syncs();
+        await windows.Syncs();
+        Assert.Equal(["[ ] Call the bank"], windows.Screen.Items("Work"));
+
+        await copy.Syncs();
+
+        Assert.Equal(["[ ] Call the bank"], copy.Screen.Items("Work"));
+        Assert.Equal(1, shown.Count);
+        // Nothing is new any more, so the screen is left alone.
+        await copy.Syncs();
+        Assert.Equal(1, shown.Count);
+    }
+
+    private sealed class CountingScreen(ISyncScreen screen) : ISyncScreen
+    {
+        public int Count { get; private set; }
+
+        public bool ShowPulled()
+        {
+            Count++;
+            return screen.ShowPulled();
+        }
+
+        public bool StopTimer() => screen.StopTimer();
+    }
+
     private static int Pulls(Computer computer) => computer.Wire.Requests.Count(r => r.Path == "/sync/pull");
 }

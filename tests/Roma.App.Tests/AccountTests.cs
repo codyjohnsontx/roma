@@ -226,18 +226,21 @@ public sealed class AccountTests
     {
         var account = await SignedIn();
         AccessTokenRunsOut();
-        string? savedWhenFinished = null;
-        account.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(Account.IsChecking) && !account.IsChecking)
-            {
-                savedWhenFinished = _store.Text;
-            }
-        };
+        var answer = _server.Hold = new TaskCompletionSource();
+        var refreshing = account.GetAccessToken();
+        await Until(() => _server.Requests.Count == 2);
+        using var keyring = _store.HoldRead = new ManualResetEventSlim();
+        answer.SetResult();
+        await Until(() => _server.Refreshes == 1);
 
-        await account.GetAccessToken();
+        // The server has answered, and the keyring is slow to take the new token.
+        await Task.WhenAny(refreshing, Task.Delay(100, TestContext.Current.CancellationToken));
+        var isGivenOut = refreshing.IsCompleted;
+        keyring.Set();
 
-        Assert.Contains(_server.RefreshToken!, savedWhenFinished);
+        Assert.False(isGivenOut);
+        Assert.NotNull(await refreshing);
+        Assert.Contains(_server.RefreshToken!, _store.Text);
         Assert.Equal(2, _store.Written.Count);
     }
 
@@ -376,7 +379,8 @@ public sealed class AccountTests
         AccessTokenRunsOut();
         var otherCopy = _store.TryLock()!;
         var refreshing = account.GetAccessToken();
-        Assert.True(account.IsChecking);
+        Assert.False(refreshing.IsCompleted);
+        Assert.Equal(["/connect/token"], _server.Requests);
 
         await account.SignOut();
         browser = _ => Task.FromResult(true);
@@ -397,7 +401,8 @@ public sealed class AccountTests
         AccessTokenRunsOut();
         var otherCopy = _store.TryLock()!;
         var refreshing = account.GetAccessToken();
-        Assert.True(account.IsChecking);
+        Assert.False(refreshing.IsCompleted);
+        Assert.Equal(["/connect/token"], _server.Requests);
 
         await account.SignOut();
         await account.SignIn();

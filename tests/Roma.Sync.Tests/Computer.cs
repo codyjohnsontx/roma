@@ -22,19 +22,34 @@ namespace Roma.Sync.Tests;
 /// </summary>
 internal sealed class Computer : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("roma-sync-tests-").FullName;
-    private readonly FakeTokenStore _keyring = new();
+    private readonly string _folder;
+    private readonly FakeTokenStore _keyring;
+    private readonly bool _isSecondCopy;
     private readonly WebApplicationFactory<Program> _server;
     private readonly FakeGoogle _google;
     private MainWindow? _window;
 
     public Computer(WebApplicationFactory<Program> server, FakeGoogle google)
     {
+        _folder = Directory.CreateTempSubdirectory("roma-sync-tests-").FullName;
+        _keyring = new();
         _server = server;
         _google = google;
         // The server uses the real time, so the clock starts there. It stands still until the test moves it.
         // Whole seconds, because the rows that travel drop what is finer than a microsecond.
         Clock = new TestClock(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), TestClock.UtcMinus6);
+        Start();
+    }
+
+    /// <summary>A second open copy of the app on the same computer, with the same database, clock and keyring.</summary>
+    public Computer(Computer first)
+    {
+        _folder = first._folder;
+        _keyring = first._keyring;
+        _isSecondCopy = true;
+        _server = first._server;
+        _google = first._google;
+        Clock = first.Clock;
         Start();
     }
 
@@ -72,7 +87,10 @@ internal sealed class Computer : IDisposable
     public void Dispose()
     {
         Quit();
-        TempFolder.Delete(_folder);
+        if (!_isSecondCopy)
+        {
+            TempFolder.Delete(_folder);
+        }
     }
 
     /// <summary>Signs in as a person with a Google account and waits for the first sync.</summary>
