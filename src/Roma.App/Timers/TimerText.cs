@@ -23,9 +23,14 @@ public static class TimerText
             : string.Create(CultureInfo.InvariantCulture, $"{minutes:00}:{seconds % 60:00}");
     }
 
-    /// <summary>How long until the text of <see cref="TimeLeft"/> changes next.</summary>
+    /// <summary>How long until the text of <see cref="TimeLeft"/> changes next, or until the phase ends once it shows "00:00".</summary>
     public static TimeSpan UntilNextSecond(TimeSpan left)
     {
+        if (left > TimeSpan.Zero && left < Early)
+        {
+            return Early;
+        }
+
         var part = TimeSpan.FromTicks(left.Ticks % TimeSpan.TicksPerSecond);
         return part < Early ? part + TimeSpan.FromSeconds(1) : part;
     }

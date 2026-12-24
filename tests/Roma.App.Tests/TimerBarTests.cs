@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using Roma.App.Timers;
 using Roma.Core.Days;
 using Roma.Core.Timers;
+using Roma.Storage;
 using Xunit;
 
 namespace Roma.App.Tests;
@@ -207,10 +208,10 @@ public sealed class TimerBarTests : ScreenTest
         screen.Settle();
 
         Assert.Equal("Stretch | Countdown | 23:00", screen.TimerBar);
-
-        // Swallows the ticks the clock just raised, so only coming back to the window can redraw the bar.
-        static void Quiet(Screen screen) => ((Roma.App.Days.DayListViewModel)((Control)screen.Window.Content!).DataContext!).StopFollowingClock();
     }
+
+    // Swallows the ticks the clock raises, so only what the test does next can make the app look at the clock.
+    private static void Quiet(Screen screen) => ((Roma.App.Days.DayListViewModel)((Control)screen.Window.Content!).DataContext!).StopFollowingClock();
 
     [AvaloniaFact]
     public void A_restart_goes_on_with_the_running_timer_and_the_right_time_left()
@@ -461,6 +462,155 @@ public sealed class TimerBarTests : ScreenTest
         Assert.Equal(4, screen.Items("Personal").Count);
         Assert.Equal(4, SavedItems("Personal").Count);
         Assert.Equal("Stretch | Countdown | 25:00", screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public void A_tick_just_before_the_end_does_not_hold_the_finish_back_for_another_second()
+    {
+        var screen = StartTimer("Stretch");
+
+        Pass(screen, TimeSpan.FromMinutes(25) - TimeSpan.FromMilliseconds(0.5));
+        Assert.Equal("Stretch | Countdown | 00:00", screen.TimerBar);
+        Pass(screen, TimeSpan.FromMilliseconds(50));
+
+        Assert.Null(screen.TimerBar);
+        Assert.Equal("[x] Stretch | every day", screen.Items("Personal")[1]);
+    }
+
+    [AvaloniaFact]
+    public void Deleting_an_item_whose_timer_has_just_finished_it_on_the_day_before_only_takes_its_row_away()
+    {
+        SeedDay();
+        Clock.Advance(TimeSpan.FromHours(18.75));
+        var screen = Start();
+        StartTimer(screen, "Call the bank");
+        Pass(screen, TimeSpan.FromMinutes(20));
+        Quiet(screen);
+        Clock.Advance(TimeSpan.FromMinutes(6));
+
+        screen.Click("Delete Call the bank");
+
+        Assert.Null(screen.TimerBar);
+        Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
+        Assert.Equal(Dec22, SavedChecklist().OneOffItems.Single().DoneOn);
+        Assert.Equal(["Call the bank: 1500 (finished)"], SavedTime());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Using_a_row_that_is_gone_once_the_list_can_be_read_again_only_takes_the_row_away(bool delete)
+    {
+        var screen = StartTimer("Stretch");
+        FailToSaveOrRead(() => screen.Click("Stop the timer"));
+        var other = ChecklistStore.Load(RomaDatabase.Open(DbPath, Clock));
+        other.Checklist.DeleteOneOffItem(Dec22, other.Checklist.OneOffItems.Single().Id);
+        other.Save();
+
+        if (delete)
+        {
+            screen.Click("Delete Call the bank");
+        }
+        else
+        {
+            screen.Click<CheckBox>("Call the bank");
+        }
+
+        Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
+        Assert.Equal("Stretch | Countdown | 25:00", screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public void Adding_to_a_section_that_was_never_saved_only_takes_the_section_away_once_the_list_can_be_read_again()
+    {
+        var screen = StartTimer("Stretch");
+        Sql("CREATE TRIGGER NoSections BEFORE INSERT ON Section BEGIN SELECT RAISE(ABORT, 'no room'); END");
+        screen.Type("New section name", "Errands");
+        screen.Press(PhysicalKey.Enter);
+        Assert.Equal(["Personal 0/3", "Study 0/1", "Errands 0/0"], screen.Sections);
+        FailToSaveOrRead(() => screen.Click("Stop the timer"));
+
+        screen.Type("New item in Errands", "Buy stamps");
+        screen.Press(PhysicalKey.Enter);
+
+        Assert.Equal(["Personal 0/3", "Study 0/1"], screen.Sections);
+        Assert.StartsWith(ShownAsSaved, screen.SaveError);
+    }
+
+    [AvaloniaFact]
+    public void Coming_back_to_the_window_shows_the_saved_list_and_timer_once_they_can_be_read_again()
+    {
+        var screen = StartTimer("Practice guitar");
+        FailToRememberSetupOfStretch(screen);
+
+        screen.Window.Activate();
+        screen.Settle();
+
+        Assert.StartsWith(ShownAsSaved, screen.SaveError);
+        Assert.Equal("[ ] Stretch | every day", screen.Items("Personal")[1]);
+        Assert.Equal("Practice guitar | Countdown | 30:00", screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public void The_picker_opens_with_the_saved_setup_once_the_list_can_be_read_again()
+    {
+        var screen = StartTimer("Practice guitar");
+        FailToRememberSetupOfStretch(screen);
+
+        screen.Click("Timer for Stretch");
+
+        Assert.False(screen.CheckBox("Remember this setup for Stretch").IsChecked);
+        Assert.StartsWith(ShownAsSaved, screen.SaveError);
+        Assert.Equal("[ ] Stretch | every day", screen.Items("Personal")[1]);
+    }
+
+    [AvaloniaFact]
+    public void Collapsing_a_section_shows_the_saved_rows_once_the_list_can_be_read_again()
+    {
+        var screen = StartTimer("Practice guitar");
+        FailToRememberSetupOfStretch(screen);
+
+        screen.Click("Collapse Study, 0 of 1 done");
+
+        Assert.Null(screen.SaveError);
+        Assert.Equal("[ ] Stretch | every day", screen.Items("Personal")[1]);
+        Assert.Equal("Practice guitar | Countdown | 30:00", screen.TimerBar);
+        Assert.Empty(screen.Items("Study"));
+    }
+
+    [AvaloniaFact]
+    public void Deleting_an_item_whose_timer_is_found_running_again_stops_that_timer()
+    {
+        var screen = StartTimer("Call the bank");
+        Pass(screen, TimeSpan.FromMinutes(5));
+        FailToSaveOrRead(() => screen.Click("Stop the timer"));
+
+        screen.Click("Delete Call the bank");
+
+        Assert.Null(screen.TimerBar);
+        Assert.Equal(2, SavedItems("Personal").Count);
+        Assert.Equal(TimerRunState.Stopped, SavedTimers().Single().State);
+        Assert.Equal(["Call the bank: 300"], SavedTime());
+    }
+
+    private const string ShownAsSaved = "Roma could not save the timer, so the list and the timer are shown as they were last saved.";
+
+    /// <summary>Makes a timer change while the timers can be neither saved nor read. Afterwards they can be again.</summary>
+    private void FailToSaveOrRead(Action change)
+    {
+        Sql("ALTER TABLE TimerRun RENAME TO Lost");
+        change();
+        Sql("ALTER TABLE Lost RENAME TO TimerRun");
+    }
+
+    /// <summary>Leaves the row of Stretch showing a setup that was not saved.</summary>
+    private void FailToRememberSetupOfStretch(Screen screen)
+    {
+        screen.Click("Timer for Stretch");
+        screen.Click<CheckBox>("Remember this setup for Stretch");
+        FailToSaveOrRead(() => screen.Click("Start the timer for Stretch"));
+        Assert.Contains("nothing can be changed for now", screen.SaveError);
+        Assert.Equal("[ ] Stretch | every day | 25 min", screen.Items("Personal")[1]);
     }
 
     [AvaloniaFact]

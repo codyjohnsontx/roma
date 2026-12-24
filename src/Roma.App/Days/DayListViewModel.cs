@@ -23,7 +23,7 @@ public sealed class DayListViewModel : ObservableObject
 
     private ChecklistStore _store;
     private TimerEngine _engine;
-    private bool _isAheadOfDatabase;
+    private string? _timerSaveFailure;
     private bool _isFollowingClock;
     private ITimer? _dayTimer;
     private ITimer? _secondTimer;
@@ -266,7 +266,7 @@ public sealed class DayListViewModel : ObservableObject
     /// </summary>
     private void RemoveItem(ItemViewModel item, Action remove)
     {
-        if (ShowNewDay())
+        if (ShowNewDay() || !ReloadIfAhead())
         {
             return;
         }
@@ -276,7 +276,7 @@ public sealed class DayListViewModel : ObservableObject
             ChangeTimer(engine => engine.Stop());
         }
 
-        if (!IsTimed(item))
+        if (ReloadIfAhead() && !IsTimed(item))
         {
             Try(remove);
         }
@@ -307,9 +307,9 @@ public sealed class DayListViewModel : ObservableObject
         {
             change();
         }
-        catch (ArgumentException)
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)
         {
-            // A blank name. The text box keeps what was typed.
+            // A blank name, and then the text box keeps what was typed, or a row that has left the list.
             accepted = false;
         }
 
@@ -381,26 +381,28 @@ public sealed class DayListViewModel : ObservableObject
             // The database refuses with InvalidOperationException to change time that is already logged, which
             // a second open copy of Roma can have done. Whatever the reason, the engine does not report these rows
             // again, so the list and the timer are read again as they were saved.
-            _isAheadOfDatabase = true;
-            SaveError = $"Roma could not save the timer, so the list and the timer are shown as they were last saved. ({Reason(e)})";
+            _timerSaveFailure = Reason(e);
             ReloadIfAhead();
         }
     }
 
     /// <summary>
     /// After a timer save fails, the list and the timer here are ahead of the database. This reads them again,
-    /// and every change calls it first. Returns false while they cannot be read, and then nothing may change.
+    /// shows them and says why, and every change calls it first. Returns false while they cannot be read,
+    /// and then nothing may change.
     /// </summary>
     private bool ReloadIfAhead()
     {
-        if (_isAheadOfDatabase)
+        if (_timerSaveFailure is not null)
         {
             try
             {
                 var store = _store.Reload();
                 _engine = new TimerEngine(store.Checklist, store.DeviceId, store.LoadTimer());
                 _store = store;
-                _isAheadOfDatabase = false;
+                SaveError = $"Roma could not save the timer, so the list and the timer are shown as they were last saved. ({_timerSaveFailure})";
+                _timerSaveFailure = null;
+                Refresh();
             }
             catch (RomaDatabaseException e)
             {
@@ -408,7 +410,7 @@ public sealed class DayListViewModel : ObservableObject
             }
         }
 
-        return !_isAheadOfDatabase;
+        return _timerSaveFailure is null;
     }
 
     private static bool IsSaveFailure(Exception e) => e is DbUpdateException or SqliteException or IOException;
