@@ -7,8 +7,8 @@ namespace Roma.Core.Timers;
 /// The state is a <see cref="TimerRun"/> with absolute end times, so time left never drifts. Every call first
 /// catches up on the phases that have ended by now, each at its own stored end time.
 /// A timer belongs to the day it was started on: its time and its check go there, even when it ends on a later day.
-/// The engine changes the checklist but saves nothing and alerts nobody: that is up to the caller,
-/// from the returned <see cref="TimerUpdate"/>.
+/// The engine changes the checklist, and counts the time it logs there, but saves nothing and alerts nobody:
+/// that is up to the caller, from the returned <see cref="TimerUpdate"/>.
 /// </summary>
 public sealed class TimerEngine
 {
@@ -180,7 +180,7 @@ public sealed class TimerEngine
             var endedAt = run.PhaseEndsAtUtc;
             if (phase.IsFocus)
             {
-                changes.Rows.Add(Entry(run, phase, endedAt, phase.Length, finished: true));
+                Log(Entry(run, phase, endedAt, phase.Length, finished: true), changes);
             }
 
             changes.Events.Add(new TimerEvent(
@@ -220,11 +220,18 @@ public sealed class TimerEngine
         var focused = phase.Length - (run.PhaseEndsAtUtc - endedAt);
         if (phase.IsFocus && focused >= TimeSpan.FromSeconds(1))
         {
-            changes.Rows.Add(Entry(run, phase, endedAt, focused, finished: false));
+            Log(Entry(run, phase, endedAt, focused, finished: false), changes);
         }
 
         changes.Rows.Add(run with { State = TimerRunState.Stopped, PausedAtUtc = null });
         Current = null;
+    }
+
+    // The checklist counts the time at once, so the streak line and the past days show it without a restart.
+    private void Log(TimeEntry entry, Changes changes)
+    {
+        _checklist.AddTimeEntry(entry);
+        changes.Rows.Add(entry);
     }
 
     private TimeEntry Entry(TimerRun run, TimerPhase phase, DateTime endedAt, TimeSpan focused, bool finished) => new()

@@ -124,6 +124,24 @@ public sealed class TimerKeyboardTests : ScreenTest
     }
 
     [AvaloniaFact]
+    public void When_the_finish_takes_the_item_off_the_list_the_keyboard_moves_from_the_bar_to_the_first_button()
+    {
+        SeedDay();
+        Clock.Advance(TimeSpan.FromHours(18.75));
+        var screen = Start();
+        screen.Click("Timer for Reply to Sam");
+        screen.Press(PhysicalKey.Enter);
+        Pass(screen, TimeSpan.FromMinutes(20));
+        TabTo(screen, "Stop the timer");
+
+        Pass(screen, TimeSpan.FromMinutes(5));
+
+        Assert.Null(screen.TimerBar);
+        Assert.Single(screen.Items("Work"));
+        Assert.Equal("Past days", screen.FocusedName);
+    }
+
+    [AvaloniaFact]
     public void Every_control_of_the_picker_and_the_bar_has_a_name_for_screen_readers_and_no_two_share_one()
     {
         SeedDay();

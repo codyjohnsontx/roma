@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.LogicalTree;
 using Roma.App.Days;
 using Xunit;
 
@@ -19,7 +20,7 @@ public sealed class DatabaseStartTests : IDisposable
         var window = App.OpenMainWindow(path);
 
         Assert.True(File.Exists(path));
-        Assert.IsType<DayListView>(window.Content);
+        Assert.Single(Assert.IsType<MainView>(window.Content).GetLogicalDescendants().OfType<DayListView>());
     }
 
     [AvaloniaFact]

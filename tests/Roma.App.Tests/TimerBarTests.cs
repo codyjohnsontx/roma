@@ -277,13 +277,13 @@ public sealed class TimerBarTests : ScreenTest
     {
         var screen = StartTimer("Practice guitar");
 
-        Assert.Equal("every day, 30 min, timer on", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Practice guitar")));
-        Assert.Equal("every day", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Stretch")));
+        Assert.Equal("every day, 30 min, timer on, done 0 of the last 7 days", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Practice guitar")));
+        Assert.Equal("every day, done 0 of the last 7 days", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Stretch")));
         Assert.Single(screen.Shown<Avalonia.Controls.Shapes.Ellipse>());
 
         screen.Click("Stop the timer");
 
-        Assert.Equal("every day, 30 min", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Practice guitar")));
+        Assert.Equal("every day, 30 min, done 0 of the last 7 days", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Practice guitar")));
         Assert.Empty(screen.Shown<Avalonia.Controls.Shapes.Ellipse>());
     }
 
@@ -399,7 +399,7 @@ public sealed class TimerBarTests : ScreenTest
     {
         var screen = StartTimer("Stretch");
         Pass(screen, TimeSpan.FromMinutes(5));
-        Sql("ALTER TABLE TimeEntry RENAME TO Lost");
+        RefuseNewTime();
 
         screen.Click("Stop the timer");
 
@@ -408,7 +408,7 @@ public sealed class TimerBarTests : ScreenTest
         Assert.Equal(TimerRunState.Running, SavedTimers().Single().State);
 
         // Once the database works again, the same click goes through.
-        Sql("ALTER TABLE Lost RENAME TO TimeEntry");
+        AllowNewTime();
         Pass(screen, TimeSpan.FromMinutes(1));
         screen.Click("Stop the timer");
 
@@ -422,7 +422,7 @@ public sealed class TimerBarTests : ScreenTest
     public void A_finish_that_cannot_be_saved_does_not_check_the_item_until_it_is_saved()
     {
         var screen = StartTimer("Stretch");
-        Sql("ALTER TABLE TimeEntry RENAME TO Lost");
+        RefuseNewTime();
 
         Pass(screen, TimeSpan.FromMinutes(25));
 
@@ -430,7 +430,7 @@ public sealed class TimerBarTests : ScreenTest
         Assert.Equal("[ ] Stretch | every day", screen.Items("Personal")[1]);
         Assert.Equal("[ ] Stretch (every day)", SavedItems("Personal")[1]);
 
-        Sql("ALTER TABLE Lost RENAME TO TimeEntry");
+        AllowNewTime();
         Pass(screen, Second);
 
         Assert.Null(screen.SaveError);

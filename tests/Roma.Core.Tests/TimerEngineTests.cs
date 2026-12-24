@@ -507,6 +507,98 @@ public class TimerEngineTests
         Assert.DoesNotContain(_list.GetToday().Sections.SelectMany(s => s.Items), i => i.Id == _call.Id);
     }
 
+    // The time the engine logs is counted in the checklist at once, for the streak line and the past days.
+
+    private DayItem Guitar(DateOnly day) => _list.GetDay(day).Sections.SelectMany(s => s.Items).Single(i => i.Id == _guitar.Id);
+
+    [Fact]
+    public void Stopping_counts_the_time_so_far_for_today_and_this_week_at_once()
+    {
+        StartGuitar(HalfHour);
+        Minutes(10);
+        Assert.Equal(0, Guitar(Dec22).LoggedSeconds);
+
+        var entry = Assert.Single(Entries(_engine.Stop()));
+
+        Assert.Equal(entry, Assert.Single(_list.TimeEntries));
+        Assert.Equal(600, Guitar(Dec22).LoggedSeconds);
+        Assert.Equal(new RoutineStreak(0, 600), Guitar(Dec22).Streak);
+    }
+
+    [Fact]
+    public void Finishing_counts_the_time_and_the_day_done_at_once()
+    {
+        StartGuitar(HalfHour);
+        Minutes(30);
+
+        _engine.Tick();
+
+        Assert.Equal(1800, Guitar(Dec22).LoggedSeconds);
+        Assert.Equal(new RoutineStreak(1, 1800), Guitar(Dec22).Streak);
+    }
+
+    [Fact]
+    public void Each_focus_round_is_counted_as_it_ends_and_breaks_are_not()
+    {
+        StartGuitar(TwoRounds);
+        Minutes(25);
+        _engine.Tick();
+        Assert.Equal(1500, Guitar(Dec22).LoggedSeconds);
+
+        Minutes(5);
+        _engine.Tick();
+        Assert.Equal(1500, Guitar(Dec22).LoggedSeconds);
+
+        Minutes(10);
+        _engine.Stop();
+        Assert.Equal(2100, Guitar(Dec22).LoggedSeconds);
+        Assert.Equal(2, _list.TimeEntries.Count);
+    }
+
+    [Fact]
+    public void Time_for_a_one_off_item_is_counted_on_its_row_at_once()
+    {
+        _engine.Start(ItemKind.OneOff, _call.Id, HalfHour);
+        Minutes(12);
+
+        _engine.Stop();
+
+        Assert.Equal(720, _list.GetDay(Dec22).Sections.SelectMany(s => s.Items).Single(i => i.Id == _call.Id).LoggedSeconds);
+    }
+
+    [Fact]
+    public void A_timer_that_runs_past_4_AM_counts_for_the_day_it_was_started_on_and_for_the_week_of_the_new_day()
+    {
+        LocalTime(23, 3, 45);
+        StartGuitar(HalfHour);
+        Minutes(30);
+
+        _engine.Tick();
+
+        Assert.Equal(Dec23, _list.Today);
+        Assert.Equal(1800, Guitar(Dec22).LoggedSeconds);
+        Assert.Equal(0, Guitar(Dec23).LoggedSeconds);
+        // Tuesday's day done and time are among the last seven days and in the week of Wednesday.
+        Assert.Equal(new RoutineStreak(1, 1800), Guitar(Dec23).Streak);
+        var tuesday = _list.GetPastDays()[0];
+        Assert.Equal((Dec22, 1, 1800), (tuesday.Day, tuesday.DoneCount, tuesday.LoggedSeconds));
+    }
+
+    [Fact]
+    public void A_finish_processed_again_after_a_restart_is_counted_once()
+    {
+        StartGuitar(HalfHour);
+        var run = _engine.Current;
+        Minutes(30);
+        _engine.Tick();
+
+        // The finish was not saved, so the engine after the restart finds the timer running and finishes it again.
+        new TimerEngine(_list, Device, run).Tick();
+
+        Assert.Single(_list.TimeEntries);
+        Assert.Equal(1800, Guitar(Dec22).LoggedSeconds);
+    }
+
     [Fact]
     public void Rounds_across_4_AM_all_belong_to_the_day_the_timer_was_started_on()
     {

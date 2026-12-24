@@ -34,7 +34,6 @@ public partial class DayListView : UserControl
         if (_followed is not null)
         {
             _followed.PropertyChanged += OnListChanged;
-            _followed.TimerEnding += OnTimerEnding;
             _followed.FollowClock();
         }
 
@@ -52,7 +51,6 @@ public partial class DayListView : UserControl
         {
             _followed.StopFollowingClock();
             _followed.PropertyChanged -= OnListChanged;
-            _followed.TimerEnding -= OnTimerEnding;
             _followed = null;
         }
 
@@ -73,19 +71,11 @@ public partial class DayListView : UserControl
         if (List.Picker is not null)
         {
             _pickerItem = item;
-            TimerPicker.FocusLength();
-        }
-    }
-
-    private void OnScrimPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (ReferenceEquals(e.Source, Scrim))
-        {
-            List.ClosePicker();
         }
     }
 
     // However the picker closes, the keyboard goes back to the title it was opened from.
+    // Closing the past days puts it back on the button that opened them.
     private void OnListChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(DayListViewModel.Picker) && List.Picker is null && _pickerItem is { } item)
@@ -93,17 +83,23 @@ public partial class DayListView : UserControl
             _pickerItem = null;
             FocusOn(item, "OpenTimer");
         }
-    }
-
-    // The bar is about to go. If the keyboard is in it, it moves to the item that was timed.
-    private void OnTimerEnding(ItemKind kind, Guid id)
-    {
-        if (TimerBar.IsKeyboardFocusWithin
-            && List.Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == kind && i.Id == id) is { } item)
+        else if (e.PropertyName == nameof(DayListViewModel.History) && _followed?.History is null)
         {
-            Dispatcher.UIThread.Post(() => FocusOn(item, "OpenTimer"));
+            Dispatcher.UIThread.Post(() => PastDays.Focus(MainView.FocusMethod(this)));
         }
     }
+
+    /// <summary>Focuses the title of an item, or the first button of the screen when the item's row is not showing.</summary>
+    internal void FocusItem(ItemKind kind, Guid id)
+    {
+        var item = List.Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == kind && i.Id == id);
+        if (item is null || FocusOn(item, "OpenTimer") is not { IsEffectivelyVisible: true })
+        {
+            PastDays.Focus(MainView.FocusMethod(this));
+        }
+    }
+
+    private void OnPastDays(object? sender, RoutedEventArgs e) => List.OpenHistory();
 
     private static SectionViewModel Section(object? sender) => (SectionViewModel)((Control)sender!).DataContext!;
 

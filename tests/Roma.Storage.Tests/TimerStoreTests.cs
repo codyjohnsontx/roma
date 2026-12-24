@@ -109,6 +109,23 @@ public class TimerStoreTests : TempDatabase
     }
 
     [Fact]
+    public void Logged_time_counts_in_the_stores_checklist_at_once_and_reads_the_same_after_a_reload()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(10));
+
+        store.Save(engine.Stop());
+
+        // The checklist that was saved already counts the time, and a fresh load counts it once.
+        var item = store.Checklist.GetToday().Sections.Single().Items.Single();
+        Assert.Equal((600, new RoutineStreak(0, 600)), (item.LoggedSeconds, item.Streak));
+        var saved = ChecklistStore.Load(Open()).Checklist;
+        Assert.Equal(store.Checklist.TimeEntries.Single().Id, saved.TimeEntries.Single().Id);
+        Assert.Equal(item, saved.GetToday().Sections.Single().Items.Single());
+    }
+
+    [Fact]
     public void A_timer_that_cannot_be_read_is_reported_with_the_database_path()
     {
         var (store, _, _) = StoreWithItem();

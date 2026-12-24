@@ -178,6 +178,10 @@
     <Style Selector="^:pointerover /template/ Border#Box">
       <Setter Property="BorderBrush" Value="{DynamicResource RomaInkBrush}" />
     </Style>
+    <!-- A check that only shows a state, as on a past day: a thin ring, so it reads as a mark and not as a control. -->
+    <Style Selector="^:disabled /template/ Border#Box">
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
     <Style Selector="^:checked /template/ Border#Box">
       <Setter Property="Background" Value="{DynamicResource RomaDoneBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource RomaDoneBrush}" />

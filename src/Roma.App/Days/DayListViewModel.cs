@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Roma.App.History;
 using Roma.App.Timers;
 using Roma.Core.Days;
 using Roma.Core.Timers;
@@ -11,7 +12,7 @@ using Roma.Storage;
 namespace Roma.App.Days;
 
 /// <summary>
-/// The day list screen: today's date, progress and sections, the timer picker and the timer bar.
+/// The day list screen: today's date, progress and sections, the timer picker and the timer bar, and the way to the past days.
 /// Every change goes through the <see cref="Checklist"/> rules or the <see cref="TimerEngine"/> and is saved at once,
 /// so the screen holds no rule of its own.
 /// </summary>
@@ -33,6 +34,7 @@ public sealed class DayListViewModel : ObservableObject
     private string _progressText = "";
     private string _newSectionName = "";
     private string? _saveError;
+    private HistoryViewModel? _history;
     private TimerPickerViewModel? _picker;
 
     /// <exception cref="RomaDatabaseException">The stored timer cannot be read.</exception>
@@ -85,6 +87,13 @@ public sealed class DayListViewModel : ObservableObject
         private set => Set(ref _saveError, value);
     }
 
+    /// <summary>The past days view while it is open. It is null while today's list is showing.</summary>
+    public HistoryViewModel? History
+    {
+        get => _history;
+        private set => Set(ref _history, value);
+    }
+
     /// <summary>
     /// The timer of this item is about to leave the bar, because it was stopped or it finished.
     /// It is raised while the bar still shows.
@@ -93,6 +102,14 @@ public sealed class DayListViewModel : ObservableObject
 
     private Checklist Checklist => _store.Checklist;
     private DayClock Clock => Checklist.Clock;
+
+    /// <summary>Shows the past days in place of today's list, until the view is closed.</summary>
+    public void OpenHistory()
+    {
+        ShowNewDay();
+        ClosePicker();
+        History = new HistoryViewModel(() => Checklist, () => History = null);
+    }
 
     /// <summary>Adds the typed section at the end of the list.</summary>
     public void AddSection()
@@ -359,7 +376,9 @@ public sealed class DayListViewModel : ObservableObject
         }
 
         SaveTimer(update);
-        Refresh();
+        // Time for an earlier day comes from a timer that was started on it and ran past 4:00 AM.
+        var today = Checklist.Today;
+        Refresh(pastDaysChanged: update.Rows.OfType<TimeEntry>().Any(entry => entry.Day != today));
     }
 
     private void SaveTimer(TimerUpdate update)
@@ -395,7 +414,7 @@ public sealed class DayListViewModel : ObservableObject
                 _store = store;
                 SaveError = $"Roma could not save the timer, so the list and the timer are shown as they were last saved. ({_timerSaveFailure})";
                 _timerSaveFailure = null;
-                Refresh();
+                Refresh(pastDaysChanged: true);
             }
             catch (RomaDatabaseException e)
             {
@@ -410,10 +429,13 @@ public sealed class DayListViewModel : ObservableObject
 
     private static string Reason(Exception e) => (e.InnerException ?? e).Message;
 
-    private void Refresh()
+    /// <summary>Shows today's list and the timer as they are now.</summary>
+    /// <param name="pastDaysChanged">Something a past day shows has changed too, so the open past days are read again.</param>
+    private void Refresh(bool pastDaysChanged = false)
     {
         var list = Checklist.GetToday();
-        if (list.Day != _day)
+        var isNewDay = list.Day != _day;
+        if (isNewDay)
         {
             // The picker and the delete questions were opened from rows of the day that is over.
             Picker = null;
@@ -441,6 +463,12 @@ public sealed class DayListViewModel : ObservableObject
         }
 
         ShowTimer();
+        // The open past days are read again only when they have changed: yesterday has just become one of them,
+        // or a timer logged time for one. Their rows stay as they are when a timer of today stops or finishes.
+        if (isNewDay || pastDaysChanged)
+        {
+            History?.Refresh();
+        }
     }
 
     /// <summary>Shows the engine's timer in the bar, on its item's row and in the open picker, and sets the next tick.</summary>

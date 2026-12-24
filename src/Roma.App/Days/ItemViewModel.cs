@@ -11,6 +11,8 @@ public sealed class ItemViewModel : ObservableObject
     private bool _isDone;
     private string? _carriedText;
     private string? _setupText;
+    private string? _streakText;
+    private string? _streakSpoken;
     private bool _isAskingDelete;
     private bool _isTimed;
 
@@ -64,6 +66,23 @@ public sealed class ItemViewModel : ObservableObject
         private set => Set(ref _setupText, value);
     }
 
+    /// <summary>
+    /// A routine item's days done in the last 7 days and its focus time this week, such as "5 of 7 days, 2h 30m".
+    /// Null for a one-off item.
+    /// </summary>
+    public string? StreakText
+    {
+        get => _streakText;
+        private set => Set(ref _streakText, value);
+    }
+
+    /// <summary>The same in full words for screen readers, such as "done 5 of the last 7 days, 2 hours 30 minutes this week".</summary>
+    public string? StreakSpoken
+    {
+        get => _streakSpoken;
+        private set => Set(ref _streakSpoken, value);
+    }
+
     /// <summary>The row is asking whether to remove the routine item from today only or stop it repeating.</summary>
     public bool IsAskingDelete
     {
@@ -82,12 +101,12 @@ public sealed class ItemViewModel : ObservableObject
         }
     }
 
-    /// <summary>The tags as one phrase for screen readers, or null when there are none.</summary>
+    /// <summary>The tags and the streak line as one phrase for screen readers, or null when there are none.</summary>
     public string? TagsText
     {
         get
         {
-            string?[] tags = [IsEveryDay ? "every day" : null, CarriedText, SetupText, IsTimed ? "timer on" : null];
+            string?[] tags = [IsEveryDay ? "every day" : null, CarriedText, SetupText, IsTimed ? "timer on" : null, _streakSpoken];
             var text = string.Join(", ", tags.Where(t => t is not null));
             return text.Length == 0 ? null : text;
         }
@@ -115,17 +134,22 @@ public sealed class ItemViewModel : ObservableObject
 
     public void Keep() => IsAskingDelete = false;
 
+    /// <summary>The tag of a carried one-off item, or null when it is on its own day.</summary>
+    internal static string? CarriedTag(int carriedDays, string oneDay) => carriedDays switch
+    {
+        <= 0 => null,
+        1 => oneDay,
+        _ => string.Create(CultureInfo.CurrentCulture, $"carried {carriedDays} days"),
+    };
+
     internal void Update(DayItem item)
     {
         Title = item.Title;
-        CarriedText = item.CarriedDays switch
-        {
-            <= 0 => null,
-            1 => "carried from yesterday",
-            _ => string.Create(CultureInfo.CurrentCulture, $"carried {item.CarriedDays} days"),
-        };
+        CarriedText = CarriedTag(item.CarriedDays, "carried from yesterday");
         TimerSetup = item.TimerSetup;
         SetupText = item.TimerSetup?.Describe();
+        StreakText = item.Streak?.Describe();
+        StreakSpoken = item.Streak?.Say();
         _isDone = item.IsDone;
         Changed(nameof(IsDone));
         Changed(nameof(TagsText));

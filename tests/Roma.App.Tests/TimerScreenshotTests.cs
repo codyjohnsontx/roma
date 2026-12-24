@@ -121,7 +121,7 @@ public sealed class TimerScreenshotTests : ScreenTest
     {
         var screen = Start("Light", 360, 400);
         StartTimer(screen, "Stretch");
-        Sql("ALTER TABLE TimeEntry RENAME TO Lost");
+        RefuseNewTime();
         Pass(screen, TimeSpan.FromMinutes(3));
         screen.Click("Stop the timer");
 

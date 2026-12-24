@@ -1,162 +1,155 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="using:Roma.App"
              xmlns:days="using:Roma.App.Days"
-             xmlns:timers="using:Roma.App.Timers"
              x:Class="Roma.App.Days.DayListView"
              x:DataType="days:DayListViewModel">
-  <Panel>
-    <DockPanel>
-      <!-- Outside the scrolling list, so it is on screen wherever the list is scrolled to. -->
-      <TextBlock Name="SaveError" DockPanel.Dock="Bottom" Classes="error" Text="{Binding SaveError}" TextWrapping="Wrap"
-                 MaxWidth="{DynamicResource RomaColumnWidth}" Margin="{DynamicResource RomaSaveErrorPadding}"
-                 IsVisible="{Binding SaveError, Converter={x:Static ObjectConverters.IsNotNull}}"
-                 AutomationProperties.LiveSetting="Assertive" />
-      <!-- Below the list, not over it, so the bar never covers a row or the control that has the keyboard focus. -->
-      <timers:TimerBarView Name="TimerBar" DockPanel.Dock="Bottom" DataContext="{Binding Timer}" ZIndex="1" />
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="{DynamicResource RomaColumnWidth}"
-                    Margin="{DynamicResource RomaPagePadding}"
-                    Spacing="{DynamicResource RomaSectionGap}">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel MaxWidth="{DynamicResource RomaColumnWidth}"
+                Margin="{DynamicResource RomaPagePadding}"
+                Spacing="{DynamicResource RomaSectionGap}">
 
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource RomaGap}">
-            <TextBlock Name="Date" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
-            <TextBlock Grid.Column="1" Name="Progress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
-          </Grid>
+      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource RomaGap}">
+        <Button Grid.ColumnSpan="2" Name="PastDays" Classes="quiet" Click="OnPastDays" HorizontalAlignment="Right" Margin="{DynamicResource RomaTrailingButtonMargin}"
+                AutomationProperties.Name="Past days">
+          <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaSmallGap}">
+            <Path Classes="icon" Data="{DynamicResource RomaHistoryIcon}" />
+            <TextBlock Text="Past days" />
+          </StackPanel>
+        </Button>
+        <TextBlock Grid.Row="1" Name="Date" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Name="Progress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
+      </Grid>
 
-          <ItemsControl Name="SectionList" ItemsSource="{Binding Sections}" IsVisible="{Binding !!Sections.Count}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Spacing="{DynamicResource RomaSectionGap}" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="days:SectionViewModel">
-                <Border Classes="section">
-                  <StackPanel>
+      <ItemsControl Name="SectionList" ItemsSource="{Binding Sections}" IsVisible="{Binding !!Sections.Count}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="{DynamicResource RomaSectionGap}" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="days:SectionViewModel">
+            <Border Classes="section">
+              <StackPanel>
 
-                    <!-- Section header -->
-                    <Grid ColumnDefinitions="*,Auto" Margin="{DynamicResource RomaHeaderPadding}" ColumnSpacing="{DynamicResource RomaSmallGap}"
-                          IsVisible="{Binding !IsRenaming}">
-                      <Button Name="Toggle" Classes="quiet" Click="OnToggle"
-                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="4,4,8,4"
-                              AutomationProperties.Name="{Binding ToggleName}">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource RomaSmallGap}">
-                          <Panel VerticalAlignment="Top" Margin="0,1,0,0">
-                            <Path Classes="icon" Data="{DynamicResource RomaExpandedIcon}" IsVisible="{Binding !IsCollapsed}" />
-                            <Path Classes="icon" Data="{DynamicResource RomaCollapsedIcon}" IsVisible="{Binding IsCollapsed}" />
-                          </Panel>
-                          <!-- The runs share one line of markup, because a line break between them would be drawn as a space. -->
-                          <TextBlock Grid.Column="1" TextWrapping="Wrap" Foreground="{DynamicResource RomaInkBrush}"><Run Text="{Binding Name}" FontWeight="{DynamicResource RomaStrongWeight}" /><Run Text=" " /><Run Text="{Binding CountText}" Foreground="{DynamicResource RomaMutedBrush}" /></TextBlock>
-                        </Grid>
-                      </Button>
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                        <Button Name="MoveUp" Classes="quiet icon" Click="OnMoveUp" IsEnabled="{Binding CanMoveUp}"
-                                AutomationProperties.Name="{Binding MoveUpName}" ToolTip.Tip="Move up">
-                          <Path Classes="icon" Data="{DynamicResource RomaUpIcon}" />
-                        </Button>
-                        <Button Name="MoveDown" Classes="quiet icon" Click="OnMoveDown" IsEnabled="{Binding CanMoveDown}"
-                                AutomationProperties.Name="{Binding MoveDownName}" ToolTip.Tip="Move down">
-                          <Path Classes="icon" Data="{DynamicResource RomaDownIcon}" />
-                        </Button>
-                        <Button Name="Rename" Classes="quiet" Click="OnRename" Content="Rename"
-                                AutomationProperties.Name="{Binding RenameName}" />
-                      </StackPanel>
+                <!-- Section header -->
+                <Grid ColumnDefinitions="*,Auto" Margin="{DynamicResource RomaHeaderPadding}" ColumnSpacing="{DynamicResource RomaSmallGap}"
+                      IsVisible="{Binding !IsRenaming}">
+                  <Button Name="Toggle" Classes="quiet" Click="OnToggle"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="4,4,8,4"
+                          AutomationProperties.Name="{Binding ToggleName}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource RomaSmallGap}">
+                      <Panel VerticalAlignment="Top" Margin="0,1,0,0">
+                        <Path Classes="icon" Data="{DynamicResource RomaExpandedIcon}" IsVisible="{Binding !IsCollapsed}" />
+                        <Path Classes="icon" Data="{DynamicResource RomaCollapsedIcon}" IsVisible="{Binding IsCollapsed}" />
+                      </Panel>
+                      <!-- The runs share one line of markup, because a line break between them would be drawn as a space. -->
+                      <TextBlock Grid.Column="1" TextWrapping="Wrap" Foreground="{DynamicResource RomaInkBrush}"><Run Text="{Binding Name}" FontWeight="{DynamicResource RomaStrongWeight}" /><Run Text=" " /><Run Text="{Binding CountText}" Foreground="{DynamicResource RomaMutedBrush}" /></TextBlock>
                     </Grid>
-
-                    <!-- Section header while renaming -->
-                    <Grid ColumnDefinitions="*,Auto,Auto" Margin="{DynamicResource RomaAddRowPadding}" ColumnSpacing="{DynamicResource RomaGap}"
-                          IsVisible="{Binding IsRenaming}">
-                      <TextBox Name="RenameBox" Text="{Binding RenameText}" KeyDown="OnRenameKey"
-                               AutomationProperties.Name="{Binding RenameBoxName}" />
-                      <Button Grid.Column="1" Name="SaveName" Click="OnSaveName" Content="Save" AutomationProperties.Name="Save the name" />
-                      <Button Grid.Column="2" Name="CancelRename" Click="OnCancelRename" Content="Cancel" AutomationProperties.Name="Cancel renaming" />
-                    </Grid>
-
-                    <StackPanel IsVisible="{Binding !IsCollapsed}">
-                      <ItemsControl ItemsSource="{Binding Items}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="days:ItemViewModel">
-                            <Border Classes="row">
-                              <Panel>
-
-                                <!-- Item row -->
-                                <Grid ColumnDefinitions="Auto,*,Auto" Margin="{DynamicResource RomaRowPadding}" ColumnSpacing="{DynamicResource RomaSmallGap}"
-                                      IsVisible="{Binding !IsAskingDelete}">
-                                  <CheckBox Name="Check" Classes="round" IsChecked="{Binding IsDone}" IsCheckedChanged="OnCheckChanged" VerticalAlignment="Top"
-                                            AutomationProperties.Name="{Binding Title}"
-                                            AutomationProperties.HelpText="{Binding TagsText}" />
-                                  <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="{DynamicResource RomaRowTextMargin}"
-                                             ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
-                                    <Button Name="OpenTimer" Classes="text" Click="OnOpenTimer" VerticalAlignment="Center"
-                                            AutomationProperties.Name="{Binding TimerName}" ToolTip.Tip="Open the timer">
-                                      <TextBlock Name="Title" Text="{Binding Title}" TextWrapping="Wrap" Classes.done="{Binding IsDone}" />
-                                    </Button>
-                                    <Ellipse Classes="running" IsVisible="{Binding IsTimed}" ToolTip.Tip="Timer on" />
-                                    <Border Classes="tag every-day" IsVisible="{Binding IsEveryDay}">
-                                      <TextBlock Text="every day" />
-                                    </Border>
-                                    <Border Classes="tag carried" IsVisible="{Binding CarriedText, Converter={x:Static ObjectConverters.IsNotNull}}">
-                                      <TextBlock Text="{Binding CarriedText}" />
-                                    </Border>
-                                    <Border Classes="tag setup" IsVisible="{Binding SetupText, Converter={x:Static ObjectConverters.IsNotNull}}">
-                                      <TextBlock Text="{Binding SetupText}" />
-                                    </Border>
-                                  </WrapPanel>
-                                  <Button Grid.Column="2" Name="Delete" Classes="quiet icon" Click="OnDelete" VerticalAlignment="Top"
-                                          AutomationProperties.Name="{Binding DeleteName}" ToolTip.Tip="Delete">
-                                    <Path Classes="icon" Data="{DynamicResource RomaDeleteIcon}" />
-                                  </Button>
-                                </Grid>
-
-                                <!-- The question a routine item asks before it is deleted -->
-                                <StackPanel Margin="{DynamicResource RomaAddRowPadding}" Spacing="{DynamicResource RomaGap}"
-                                            IsVisible="{Binding IsAskingDelete}" KeyDown="OnDeleteQuestionKey">
-                                  <TextBlock Text="{Binding DeleteQuestion}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                  <WrapPanel ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
-                                    <Button Name="TodayOnly" Click="OnTodayOnly" Content="Today only" AutomationProperties.Name="{Binding TodayOnlyName}" />
-                                    <Button Name="StopRepeating" Click="OnStopRepeating" Content="Stop repeating" AutomationProperties.Name="{Binding StopRepeatingName}" />
-                                    <Button Name="Keep" Click="OnKeep" Content="Cancel" AutomationProperties.Name="{Binding KeepName}" />
-                                  </WrapPanel>
-                                </StackPanel>
-
-                              </Panel>
-                            </Border>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-
-                      <!-- Add row -->
-                      <Border Classes="row">
-                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="{DynamicResource RomaAddRowPadding}" ColumnSpacing="{DynamicResource RomaGap}">
-                          <TextBox Name="NewItem" Text="{Binding NewItemTitle}" PlaceholderText="Add an item" KeyDown="OnNewItemKey"
-                                   AutomationProperties.Name="{Binding NewItemName}" />
-                          <CheckBox Grid.Column="1" Name="EveryDay" IsChecked="{Binding NewItemEveryDay}" Content="every day"
-                                    AutomationProperties.Name="{Binding EveryDayName}" />
-                          <Button Grid.Column="2" Name="AddItem" Click="OnAddItem" Content="Add" AutomationProperties.Name="{Binding AddItemName}" />
-                        </Grid>
-                      </Border>
-                    </StackPanel>
-
+                  </Button>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Button Name="MoveUp" Classes="quiet icon" Click="OnMoveUp" IsEnabled="{Binding CanMoveUp}"
+                            AutomationProperties.Name="{Binding MoveUpName}" ToolTip.Tip="Move up">
+                      <Path Classes="icon" Data="{DynamicResource RomaUpIcon}" />
+                    </Button>
+                    <Button Name="MoveDown" Classes="quiet icon" Click="OnMoveDown" IsEnabled="{Binding CanMoveDown}"
+                            AutomationProperties.Name="{Binding MoveDownName}" ToolTip.Tip="Move down">
+                      <Path Classes="icon" Data="{DynamicResource RomaDownIcon}" />
+                    </Button>
+                    <Button Name="Rename" Classes="quiet" Click="OnRename" Content="Rename"
+                            AutomationProperties.Name="{Binding RenameName}" />
                   </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                </Grid>
 
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource RomaGap}">
-            <TextBox Name="NewSection" Text="{Binding NewSectionName}" PlaceholderText="New section name" KeyDown="OnNewSectionKey"
-                     AutomationProperties.Name="New section name" />
-            <Button Grid.Column="1" Name="AddSection" Click="OnAddSection" Content="Add section" />
-          </Grid>
+                <!-- Section header while renaming -->
+                <Grid ColumnDefinitions="*,Auto,Auto" Margin="{DynamicResource RomaAddRowPadding}" ColumnSpacing="{DynamicResource RomaGap}"
+                      IsVisible="{Binding IsRenaming}">
+                  <TextBox Name="RenameBox" Text="{Binding RenameText}" KeyDown="OnRenameKey"
+                           AutomationProperties.Name="{Binding RenameBoxName}" />
+                  <Button Grid.Column="1" Name="SaveName" Click="OnSaveName" Content="Save" AutomationProperties.Name="Save the name" />
+                  <Button Grid.Column="2" Name="CancelRename" Click="OnCancelRename" Content="Cancel" AutomationProperties.Name="Cancel renaming" />
+                </Grid>
 
-        </StackPanel>
-      </ScrollViewer>
-    </DockPanel>
+                <StackPanel IsVisible="{Binding !IsCollapsed}">
+                  <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="days:ItemViewModel">
+                        <Border Classes="row">
+                          <Panel>
 
-    <!-- The timer picker, over the whole screen. A click beside it closes it. -->
-    <Border Name="Scrim" Background="{DynamicResource RomaScrimBrush}" PointerPressed="OnScrimPressed"
-            IsVisible="{Binding Picker, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <timers:TimerPickerView Name="TimerPicker" DataContext="{Binding Picker}" />
-    </Border>
-  </Panel>
+                            <!-- Item row -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="{DynamicResource RomaRowPadding}" ColumnSpacing="{DynamicResource RomaSmallGap}"
+                                  IsVisible="{Binding !IsAskingDelete}">
+                              <CheckBox Name="Check" Classes="round" IsChecked="{Binding IsDone}" IsCheckedChanged="OnCheckChanged" VerticalAlignment="Top"
+                                        AutomationProperties.Name="{Binding Title}"
+                                        AutomationProperties.HelpText="{Binding TagsText}" />
+                              <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="{DynamicResource RomaRowTextMargin}"
+                                         ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
+                                <Button Name="OpenTimer" Classes="text" Click="OnOpenTimer" VerticalAlignment="Center"
+                                        AutomationProperties.Name="{Binding TimerName}" ToolTip.Tip="Open the timer">
+                                  <TextBlock Name="Title" Text="{Binding Title}" TextWrapping="Wrap" Classes.done="{Binding IsDone}" />
+                                </Button>
+                                <Ellipse Classes="running" IsVisible="{Binding IsTimed}" ToolTip.Tip="Timer on" />
+                                <Border Classes="tag every-day" IsVisible="{Binding IsEveryDay}">
+                                  <TextBlock Text="every day" />
+                                </Border>
+                                <Border Classes="tag carried" IsVisible="{Binding CarriedText, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                  <TextBlock Text="{Binding CarriedText}" />
+                                </Border>
+                                <Border Classes="tag setup" IsVisible="{Binding SetupText, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                  <TextBlock Text="{Binding SetupText}" />
+                                </Border>
+                                <app:SpokenTextBlock Name="Streak" Classes="muted small" Text="{Binding StreakText}" VerticalAlignment="Center"
+                                                     AutomationProperties.Name="{Binding StreakSpoken}"
+                                                     IsVisible="{Binding StreakText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                              </WrapPanel>
+                              <Button Grid.Column="2" Name="Delete" Classes="quiet icon" Click="OnDelete" VerticalAlignment="Top"
+                                      AutomationProperties.Name="{Binding DeleteName}" ToolTip.Tip="Delete">
+                                <Path Classes="icon" Data="{DynamicResource RomaDeleteIcon}" />
+                              </Button>
+                            </Grid>
+
+                            <!-- The question a routine item asks before it is deleted -->
+                            <StackPanel Margin="{DynamicResource RomaAddRowPadding}" Spacing="{DynamicResource RomaGap}"
+                                        IsVisible="{Binding IsAskingDelete}" KeyDown="OnDeleteQuestionKey">
+                              <TextBlock Text="{Binding DeleteQuestion}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                              <WrapPanel ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
+                                <Button Name="TodayOnly" Click="OnTodayOnly" Content="Today only" AutomationProperties.Name="{Binding TodayOnlyName}" />
+                                <Button Name="StopRepeating" Click="OnStopRepeating" Content="Stop repeating" AutomationProperties.Name="{Binding StopRepeatingName}" />
+                                <Button Name="Keep" Click="OnKeep" Content="Cancel" AutomationProperties.Name="{Binding KeepName}" />
+                              </WrapPanel>
+                            </StackPanel>
+
+                          </Panel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+
+                  <!-- Add row -->
+                  <Border Classes="row">
+                    <Grid ColumnDefinitions="*,Auto,Auto" Margin="{DynamicResource RomaAddRowPadding}" ColumnSpacing="{DynamicResource RomaGap}">
+                      <TextBox Name="NewItem" Text="{Binding NewItemTitle}" PlaceholderText="Add an item" KeyDown="OnNewItemKey"
+                               AutomationProperties.Name="{Binding NewItemName}" />
+                      <CheckBox Grid.Column="1" Name="EveryDay" IsChecked="{Binding NewItemEveryDay}" Content="every day"
+                                AutomationProperties.Name="{Binding EveryDayName}" />
+                      <Button Grid.Column="2" Name="AddItem" Click="OnAddItem" Content="Add" AutomationProperties.Name="{Binding AddItemName}" />
+                    </Grid>
+                  </Border>
+                </StackPanel>
+
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource RomaGap}">
+        <TextBox Name="NewSection" Text="{Binding NewSectionName}" PlaceholderText="New section name" KeyDown="OnNewSectionKey"
+                 AutomationProperties.Name="New section name" />
+        <Button Grid.Column="1" Name="AddSection" Click="OnAddSection" Content="Add section" />
+      </Grid>
+
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

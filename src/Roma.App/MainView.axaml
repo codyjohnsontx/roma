@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:days="using:Roma.App.Days"
+             xmlns:history="using:Roma.App.History"
+             xmlns:timers="using:Roma.App.Timers"
+             x:Class="Roma.App.MainView"
+             x:DataType="days:DayListViewModel">
+  <Panel>
+    <Grid RowDefinitions="*,Auto,Auto">
+      <!-- What the window shows: today's list, or the past days in its place while they are open. -->
+      <Panel>
+        <!-- Hidden, not removed, so it goes on watching for the new day. -->
+        <days:DayListView Name="DayList" IsVisible="{Binding History, Converter={x:Static ObjectConverters.IsNull}}" />
+        <ContentControl Content="{Binding History}" IsVisible="{Binding History, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="history:HistoryViewModel">
+              <history:HistoryView />
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
+      </Panel>
+      <!-- Below the list or the past days, not over them, so the bar never covers a row or the control that has the keyboard focus. -->
+      <timers:TimerBarView Grid.Row="1" Name="TimerBar" DataContext="{Binding Timer}" KeyDown="OnTimerBarKey" />
+      <TextBlock Grid.Row="2" Name="SaveError" Classes="error" Text="{Binding SaveError}" TextWrapping="Wrap"
+                 MaxWidth="{DynamicResource RomaColumnWidth}" Margin="{DynamicResource RomaSaveErrorPadding}"
+                 IsVisible="{Binding SaveError, Converter={x:Static ObjectConverters.IsNotNull}}"
+                 AutomationProperties.LiveSetting="Assertive" />
+    </Grid>
+
+    <!-- The timer picker, over the whole screen. A click beside it closes it. -->
+    <Border Name="Scrim" Background="{DynamicResource RomaScrimBrush}" PointerPressed="OnScrimPressed"
+            IsVisible="{Binding Picker, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <timers:TimerPickerView Name="TimerPicker" DataContext="{Binding Picker}" />
+    </Border>
+  </Panel>
+</UserControl>

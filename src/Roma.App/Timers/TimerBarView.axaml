@@ -4,7 +4,7 @@
              x:Class="Roma.App.Timers.TimerBarView"
              x:DataType="timers:TimerBarViewModel"
              IsVisible="{Binding IsVisible}">
-  <!-- The bar floats over the window's own colour below the list, so it never covers a row. -->
+  <!-- The bar floats over the window's own colour below the list or the past days, so it never covers a row. -->
   <Border Classes="popup" MaxWidth="{DynamicResource RomaTimerBarWidth}" Margin="{DynamicResource RomaTimerBarMargin}"
           Padding="{DynamicResource RomaTimerBarPadding}">
     <!-- The title and the time left on top, the phase and the buttons under them. The title and the phase give way when the bar is narrow. -->
