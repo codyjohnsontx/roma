@@ -91,8 +91,12 @@ Sign-in works only over HTTPS. Behind a host that handles HTTPS itself, set `ASP
 
 Both routes need the access token in an `Authorization: Bearer` header, and give only the rows of the person it belongs to. The message types are in `src/Roma.Core/Sync`, for the app and the server.
 
-- `POST /sync/push` takes `{"deviceId": ..., "rows": [...]}` with at most 500 rows and 1 MiB. A text can have 10,000 characters. It stores all of the rows or none, and replies 204. Sending the same push again changes nothing, so the app can repeat one whose reply never came.
+- `POST /sync/push` takes `{"deviceId": ..., "rows": [...]}` with at most 500 rows and 1 MiB. It stores all of the rows or none, and replies 204. Sending the same push again changes nothing, so the app can repeat one whose reply never came.
 - `GET /sync/pull?since=<version>` replies `{"rows": [...], "serverVersion": ..., "hasMore": ...}` with at most 500 rows stored after that version, deleted ones included. The first pull uses 0, and each later one uses the last `serverVersion`. While `hasMore` is true, pull again. The app's own rows come back too, because another device's change may be merged into them.
+
+`since` belongs to one account id, the `sub` of the token, which the app can read in the identity token. When a sign-in gives another `sub` than before, `since` goes back to 0. If that is because the person's account was made again, the app then also pushes everything. It cannot wait for `unknown_version`, because the new account may already have reached the old number.
+
+Known limit: the server cannot tell that an older backup of its database was restored. After a restore, every computer must start again from 0 and push everything, or it can miss rows without an error.
 
 A row names its table and id, and has the last change to each field:
 
@@ -129,7 +133,7 @@ A refused request changes nothing. The reply is `{"error": ..., "message": ...}`
 | 409 `clock_ahead` | A change time is more than 5 minutes ahead of the server's clock. | Ask the person to correct the computer's clock, then give the unsent changes the current time and push again. |
 | 409 `timer_running` | Another timer is running. | Stop this device's own timer as usual, which logs its time, then push again and pull. |
 | 409 `other_device` | A timer or time entry of another device. | Leave that row out. Only its own device sends it. |
-| 409 `unknown_version` | The account never had the version in `since`, for example because it was made again. | Pull from 0, then push everything. |
+| 409 `unknown_version` | `since` is higher than any version of this account, so it does not belong to it. A lower number from another account is not noticed. | Pull from 0, then push everything. |
 | No reply, or 5xx | The server is starting or has a problem. | Keep the changes and send the same push later. |
 
 ### Tests and image

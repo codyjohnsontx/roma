@@ -99,12 +99,6 @@ public class SyncMessageTests
     }
 
     [Fact]
-    public void A_change_time_must_be_in_utc_and_a_text_has_a_limit()
-    {
+    public void A_change_time_must_be_in_utc() =>
         Assert.Equal(SyncErrors.InvalidValue, Assert.Throws<SyncException>(() => Parse(Json("Section", "SortOrder", "1", "2026-12-24T09:00:00"))).Error.Error);
-
-        var longest = new string('a', SyncJson.MaxTextLength);
-        Assert.Equal(longest, Parse(Json("Section", "Name", $"\"{longest}\"")).Fields["Name"].Value);
-        Assert.Equal(SyncErrors.InvalidValue, Assert.Throws<SyncException>(() => Parse(Json("Section", "Name", $"\"{longest}a\""))).Error.Error);
-    }
 }

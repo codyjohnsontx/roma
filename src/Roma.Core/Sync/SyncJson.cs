@@ -7,8 +7,6 @@ namespace Roma.Core.Sync;
 /// <summary>The JSON that the app and the server exchange. Unknown, repeated and missing members are errors.</summary>
 public static class SyncJson
 {
-    public const int MaxTextLength = 10_000;
-
     public static JsonSerializerOptions Options { get; } = MakeOptions();
 
     /// <exception cref="JsonException">The value does not fit the field.</exception>
@@ -29,7 +27,6 @@ public static class SyncJson
         {
             null when !field.IsNullable => throw new JsonException("The value cannot be null."),
             DateTime { Kind: not DateTimeKind.Utc } => throw new JsonException("The time must be in UTC and end in Z."),
-            string { Length: > MaxTextLength } => throw new JsonException($"The text is longer than {MaxTextLength} characters."),
             // Postgres cannot store this character.
             string text when text.Contains('\0') => throw new JsonException("The text has a null character."),
             false when field.Name == SyncTable.IsDeleted => throw new JsonException("A deleted row cannot come back."),
