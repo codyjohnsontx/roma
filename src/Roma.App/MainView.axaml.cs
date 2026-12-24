@@ -68,6 +68,10 @@ public partial class MainView : UserControl
         }
     }
 
+    private HistoryView? ShownPastDays() => this.GetVisualDescendants().OfType<HistoryView>().FirstOrDefault(v => v.IsEffectivelyVisible);
+
+    private void OnTimerBarKey(object? sender, KeyEventArgs e) => ShownPastDays()?.OnKey(sender, e);
+
     // The bar is about to go. If the keyboard is in it, it moves to the past days while they are open,
     // and otherwise to the item that was timed.
     private void OnTimerEnding(ItemKind kind, Guid id)
@@ -79,7 +83,7 @@ public partial class MainView : UserControl
 
         Dispatcher.UIThread.Post(() =>
         {
-            if (this.GetVisualDescendants().OfType<HistoryView>().FirstOrDefault(v => v.IsEffectivelyVisible) is { } pastDays)
+            if (ShownPastDays() is { } pastDays)
             {
                 pastDays.TakeFocus();
             }

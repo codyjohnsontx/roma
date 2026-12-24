@@ -20,7 +20,7 @@
         </ContentControl>
       </Panel>
       <!-- Below the list or the past days, not over them, so the bar never covers a row or the control that has the keyboard focus. -->
-      <timers:TimerBarView Grid.Row="1" Name="TimerBar" DataContext="{Binding Timer}" />
+      <timers:TimerBarView Grid.Row="1" Name="TimerBar" DataContext="{Binding Timer}" KeyDown="OnTimerBarKey" />
       <TextBlock Grid.Row="2" Name="SaveError" Classes="error" Text="{Binding SaveError}" TextWrapping="Wrap"
                  MaxWidth="{DynamicResource RomaColumnWidth}" Margin="{DynamicResource RomaSaveErrorPadding}"
                  IsVisible="{Binding SaveError, Converter={x:Static ObjectConverters.IsNotNull}}"

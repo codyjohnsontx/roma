@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using Roma.Core.Days;
 using Roma.Core.Timers;
 using Xunit;
@@ -227,6 +228,66 @@ public sealed class TimerHistoryTests : PastDaysTest
         Assert.True(screen.HasFocusOutline);
         screen.Press(PhysicalKey.Escape);
         Assert.Equal("Tuesday, December 22", screen.Date);
+    }
+
+    [AvaloniaFact]
+    public void Escape_goes_back_from_the_past_days_after_the_timer_was_paused_with_the_keyboard()
+    {
+        SeedNineDays();
+        var screen = Start();
+        StartTimer(screen, "Practice guitar");
+        screen.Click("Past days");
+        screen.OpenPastDay("Sunday, December 20");
+        screen.Button("Pause the timer").Focus();
+        screen.Press(PhysicalKey.Space);
+        Assert.Equal("Practice guitar | Countdown, paused | 30:00", screen.TimerBar);
+        Assert.Equal("Resume the timer", screen.FocusedName);
+        Assert.Equal("Sunday, December 20", screen.PastDate);
+
+        screen.Press(PhysicalKey.Escape);
+        Assert.Same(screen.DayButton("Sunday, December 20"), screen.Focused);
+
+        screen.Button("Resume the timer").Focus();
+        screen.Press(PhysicalKey.Enter);
+        Assert.Equal("Practice guitar | Countdown | 30:00", screen.TimerBar);
+        Assert.Equal(8, screen.PastDays.Count);
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal("Tuesday, December 22", screen.Date);
+        Assert.Equal("Past days", screen.FocusedName);
+
+        // Over today's list the bar has no use for Escape.
+        screen.Button("Pause the timer").Focus();
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal("Tuesday, December 22", screen.Date);
+        Assert.Equal("Pause the timer", screen.FocusedName);
+        Assert.Equal("Practice guitar | Countdown | 30:00", screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public void The_past_days_scroll_with_the_keyboard_in_the_bar()
+    {
+        SeedNineDays();
+        var screen = Start(width: 360, height: 400);
+        StartTimer(screen, "Practice guitar");
+        screen.Click("Past days");
+        var scroller = screen.DayButton("Monday, December 21").FindAncestorOfType<ScrollViewer>()!;
+        screen.Button("Pause the timer").Focus();
+
+        screen.Press(PhysicalKey.End);
+        Assert.Equal(scroller.Extent.Height - scroller.Viewport.Height, scroller.Offset.Y, 1.0);
+        var end = scroller.Offset.Y;
+        Assert.True(end > 0, "The days do not scroll.");
+        screen.Press(PhysicalKey.PageUp);
+        Assert.True(scroller.Offset.Y < end, "Page Up did not scroll.");
+        screen.Press(PhysicalKey.Home);
+        Assert.Equal(0, scroller.Offset.Y);
+        screen.Press(PhysicalKey.ArrowDown);
+        Assert.True(scroller.Offset.Y > 0, "The down arrow did not scroll.");
+        screen.Press(PhysicalKey.ArrowUp);
+        Assert.Equal(0, scroller.Offset.Y);
+        screen.Press(PhysicalKey.PageDown);
+        Assert.True(scroller.Offset.Y > 0, "Page Down did not scroll.");
+        Assert.Equal("Pause the timer", screen.FocusedName);
     }
 
     [AvaloniaFact]

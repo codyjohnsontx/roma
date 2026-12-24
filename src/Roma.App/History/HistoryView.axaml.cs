@@ -116,7 +116,7 @@ public partial class HistoryView : UserControl
         }
     }
 
-    private void OnKey(object? sender, KeyEventArgs e)
+    internal void OnKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled)
         {
