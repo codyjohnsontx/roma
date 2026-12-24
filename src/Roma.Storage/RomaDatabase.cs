@@ -119,7 +119,7 @@ public sealed class RomaDatabase
     }
 }
 
-/// <summary>The local database could not be opened or migrated. The file was left as it was.</summary>
+/// <summary>The local database could not be opened or migrated. The file was not deleted or replaced.</summary>
 public sealed class RomaDatabaseException(string path, string reason, Exception? inner = null)
     : Exception($"Roma could not open its database at {path}: {reason.TrimEnd('.')}. The file was not deleted or replaced.", inner)
 {
