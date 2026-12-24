@@ -12,11 +12,11 @@ internal sealed class FakeTokenStore : ITokenStore
     public bool CannotWrite { get; set; }
     public bool CannotClear { get; set; }
 
+    /// <summary>When set, reading waits for it, as for a keyring that is slow to answer.</summary>
+    public ManualResetEventSlim? HoldRead { get; set; }
+
     /// <summary>The texts written, oldest first.</summary>
     public List<string> Written { get; } = [];
-
-    /// <summary>When set, reading waits for it, as for a person who has yet to unlock the keyring.</summary>
-    public ManualResetEventSlim? HoldRead { get; set; }
 
     public string? Read()
     {

@@ -296,6 +296,8 @@ public sealed class AccountScreenTests : ScreenTest
     public async Task A_sign_in_that_ends_while_a_timer_runs_leaves_the_timer_running(bool onPastDays)
     {
         var screen = await SignedInWithATimer(360, 400);
+        // The next sync finds out.
+        _server.Answers["/sync/pull"] = (HttpStatusCode.Unauthorized, "");
         _server.Answers["/connect/token"] = (HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""");
         screen.Click(onPastDays ? "Past days" : SignedInMenu);
         if (onPastDays)
@@ -304,7 +306,7 @@ public sealed class AccountScreenTests : ScreenTest
         }
 
         Pass(screen, TimeSpan.FromMinutes(1));
-        Assert.Null(await _account!.GetAccessToken());
+        await _account!.Sync!.SyncNow();
         screen.Settle();
 
         // The open menu closes and gives the focus back to its button. In the timer bar the focus stays where it was.
@@ -326,7 +328,7 @@ public sealed class AccountScreenTests : ScreenTest
         Assert.Equal(["Inbox to zero: 60"], SavedTime());
     }
 
-    /// <summary>Signed in for an hour, so the next access token needs a refresh, with a 15 minute timer just started.</summary>
+    /// <summary>Signed in for an hour, with a 15 minute timer just started.</summary>
     private async Task<Screen> SignedInWithATimer(int width, int height)
     {
         Seed(list => list.AddRoutineItem(Dec22, list.AddSection("Work").Id, "Inbox to zero", TimerSetup.Countdown(15)));
