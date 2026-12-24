@@ -23,8 +23,22 @@ internal sealed class Screen(Window window)
     public string Progress => Named<TextBlock>("Progress").Text!;
     public string? SaveError => Shown<TextBlock>().SingleOrDefault(t => t.Name == "SaveError")?.Text;
 
-    /// <summary>The section headers from top to bottom, as shown: "Work 1/3".</summary>
+    /// <summary>The section headers from top to bottom, as shown: "Work 1/3". In the past days these are the months.</summary>
     public IReadOnlyList<string> Sections => [.. SectionBoxes().Select(Header)];
+
+    /// <summary>The date and the progress line of the past day that is open.</summary>
+    public string PastDate => Named<TextBlock>("PastDate").Text!;
+    public string PastProgress => Named<TextBlock>("PastProgress").Text!;
+
+    /// <summary>The past days to pick from, top to bottom, as shown: "Monday, December 21 | 2 of 4 done · 1h 50m".</summary>
+    public IReadOnlyList<string> PastDays
+    {
+        get
+        {
+            Settle();
+            return [.. DayButtons().Select(b => string.Join(" | ", Shown<TextBlock>(b).Select(Text)))];
+        }
+    }
 
     public Control? Focused => Window.FocusManager?.GetFocusedElement() as Control;
 
@@ -36,6 +50,7 @@ internal sealed class Screen(Window window)
     /// <summary>
     /// The item rows of a section from top to bottom, as shown: the check, the title and each tag,
     /// for example "[x] Stretch | every day | 10 min". Empty when the section is collapsed.
+    /// A past day's rows end with the logged time when there is any: "[x] Stretch | every day | 25m".
     /// </summary>
     public IReadOnlyList<string> Items(string section) =>
     [
@@ -44,8 +59,26 @@ internal sealed class Screen(Window window)
             .Select(row => (Row: row, Check: Shown<CheckBox>(row).SingleOrDefault(c => c.Name == "Check")))
             .Where(r => r.Check is not null)
             .Select(r => string.Join(" | ", new[] { (r.Check!.IsChecked == true ? "[x] " : "[ ] ") + Shown<TextBlock>(r.Row).Single(t => t.Name == "Title").Text }
-                .Concat(Shown<Border>(r.Row).Where(b => b.Classes.Contains("tag")).Select(tag => ((TextBlock)tag.Child!).Text)))),
+                .Concat(Shown<Border>(r.Row).Where(b => b.Classes.Contains("tag")).Select(tag => ((TextBlock)tag.Child!).Text))
+                .Concat(Shown<TextBlock>(r.Row).Where(t => t.Name == "Time").Select(t => t.Text)))),
     ];
+
+    /// <summary>The days done and weekly time shown on an item of today's list, or null when it shows none.</summary>
+    public string? Streak(string title)
+    {
+        Settle();
+        var row = Shown<Border>().Single(b => b.Classes.Contains("row") && Shown<TextBlock>(b).Any(t => t.Name == "Title" && t.Text == title));
+        return Shown<TextBlock>(row).SingleOrDefault(t => t.Name == "Streak")?.Text;
+    }
+
+    /// <summary>Clicks the past day whose row starts with this date, such as "Monday, December 21".</summary>
+    public void OpenPastDay(string date) => Click(DayButton(date));
+
+    public Button DayButton(string date)
+    {
+        Settle();
+        return DayButtons().Single(b => SpokenName(b).StartsWith(date + ",", StringComparison.Ordinal));
+    }
 
     /// <summary>Every visible text in the window, top to bottom.</summary>
     public IReadOnlyList<string> Texts => [.. Shown<TextBlock>().Select(Text).Where(t => t.Length > 0)];
@@ -140,10 +173,15 @@ internal sealed class Screen(Window window)
     private Border SectionBox(string section) =>
         SectionBoxes().Single(box => Header(box) == section || Header(box).StartsWith(section + " ", StringComparison.Ordinal));
 
+    private IEnumerable<Button> DayButtons() => Shown<Button>().Where(b => b.Name == "Day");
+
     private string Header(Border sectionBox) =>
         Shown<Button>(sectionBox).SingleOrDefault(b => b.Name == "Toggle") is { } toggle
             ? Text(Shown<TextBlock>(toggle).Single())
-            : Shown<TextBox>(sectionBox).Single(b => b.Name == "RenameBox").Text!;
+            : Shown<TextBox>(sectionBox).SingleOrDefault(b => b.Name == "RenameBox") is { } box
+                ? box.Text!
+                // The past days have plain headers: a section of a past day, or a month of days.
+                : Text(Shown<TextBlock>(sectionBox).First(t => t.Name is "SectionName" or "MonthName"));
 
     private static string Text(TextBlock block) =>
         block.Inlines is { Count: > 0 } inlines ? string.Concat(inlines.OfType<Run>().Select(r => r.Text)) : block.Text ?? "";

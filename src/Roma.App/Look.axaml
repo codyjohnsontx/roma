@@ -91,6 +91,7 @@
   <x:Double x:Key="RomaTitleFontSize">22</x:Double>
   <x:Double x:Key="RomaBodyFontSize">14</x:Double>
   <x:Double x:Key="RomaTagFontSize">12</x:Double>
+  <x:Double x:Key="RomaSmallFontSize">12</x:Double>
   <FontWeight x:Key="RomaStrongWeight">SemiBold</FontWeight>
 
   <!-- Spacing -->
@@ -99,6 +100,16 @@
   <Thickness x:Key="RomaSaveErrorPadding">16,10</Thickness>
   <x:Double x:Key="RomaSectionGap">14</x:Double>
   <Thickness x:Key="RomaHeaderPadding">6,6,8,6</Thickness>
+  <!-- A section header that is only text, as in the past days -->
+  <Thickness x:Key="RomaPlainHeaderPadding">14,10,12,10</Thickness>
+  <!-- A quiet button at the start or the end of a line reaches past the column by its own padding, so its text lines up with the text above and below it -->
+  <Thickness x:Key="RomaLeadingButtonMargin">-10,0,0,0</Thickness>
+  <Thickness x:Key="RomaTrailingButtonMargin">0,0,-10,0</Thickness>
+  <!-- A past day to pick: the space around its button and inside it -->
+  <Thickness x:Key="RomaDayRowMargin">4</Thickness>
+  <Thickness x:Key="RomaDayRowPadding">10,6,8,6</Thickness>
+  <!-- The logged time at the end of a past day's row, level with the first line of the title -->
+  <Thickness x:Key="RomaRowTimeMargin">8,5,6,0</Thickness>
   <Thickness x:Key="RomaRowPadding">10,6,6,6</Thickness>
   <Thickness x:Key="RomaAddRowPadding">10,8,10,10</Thickness>
   <x:Double x:Key="RomaGap">8</x:Double>
@@ -125,4 +136,8 @@
   <StreamGeometry x:Key="RomaDownIcon">M 8,3 L 8,13 M 4,9 L 8,13 L 12,9</StreamGeometry>
   <StreamGeometry x:Key="RomaDeleteIcon">M 4,4 L 12,12 M 12,4 L 4,12</StreamGeometry>
   <StreamGeometry x:Key="RomaCheckIcon">M 3.5,8.5 L 6.8,11.5 L 12.5,5</StreamGeometry>
+  <StreamGeometry x:Key="RomaBackIcon">M 13,8 L 3,8 M 7,4 L 3,8 L 7,12</StreamGeometry>
+  <StreamGeometry x:Key="RomaPreviousIcon">M 10,4 L 6,8 L 10,12</StreamGeometry>
+  <StreamGeometry x:Key="RomaNextIcon">M 6,4 L 10,8 L 6,12</StreamGeometry>
+  <StreamGeometry x:Key="RomaHistoryIcon">M 8,2.5 A 5.5,5.5 0 1 1 7.99,2.5 M 8,5 L 8,8 L 10.2,9.6</StreamGeometry>
 </ResourceDictionary>

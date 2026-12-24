@@ -2,14 +2,16 @@
 
 Roma is a desktop app for a daily checklist with focus timers, for Mac, Windows and Linux. It is written in C# on .NET 11 with [Avalonia](https://avaloniaui.net/) 12. The plan for the first version is on the [planning map](https://github.com/codyjohnsontx/roma/issues/1).
 
-Today the app shows the day list: today's date and progress, and sections you can add, rename, reorder and collapse. Each section holds items you can add, check and delete. An item added with the "every day" box comes back fresh every day, and any other item stays on the list until it is checked or deleted. Every change is saved as you make it, and the list moves on to the new day at 4:00 AM while the app is open. Timers, history and sync are not built yet. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
+Today the app shows the day list: today's date and progress, and sections you can add, rename, reorder and collapse. Each section holds items you can add, check and delete. An item added with the "every day" box comes back fresh every day, and any other item stays on the list until it is checked or deleted. Every change is saved as you make it, and the list moves on to the new day at 4:00 AM while the app is open.
+
+**Past days** in the header opens the days before today, newest first. Picking one shows its list read-only: what was checked, and the focus time logged for each item. Each "every day" item in today's list also shows a line such as "5 of 7 days, 2h 30m". The first part is the days it was checked among today and the six days before. The second is its focus time this week, from the first day of the week of your computer's language and region settings through today. Days change at 4:00 AM here too. Focus time is logged by timers, which are not in the app yet, so until they are every time reads 0m. Timers and sync are not built yet. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
 
 ## Project layout
 
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
-- `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` and the timer row types in `Timers/`. No Avalonia or operating system references.
+- `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` (with the history counting: streaks, weekly time and past days) and the timer row types in `Timers/`. No Avalonia or operating system references.
 - `src/Roma.Storage`: the local SQLite database, through EF Core, with its migrations.
-- `src/Roma.App`: screens shared by every platform. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look.
+- `src/Roma.App`: screens shared by every platform, the day list in `Days/` and the past days in `History/`. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.

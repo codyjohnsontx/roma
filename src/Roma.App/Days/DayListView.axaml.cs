@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -15,6 +16,7 @@ namespace Roma.App.Days;
 public partial class DayListView : UserControl
 {
     private Window? _window;
+    private DayListViewModel? _watched;
 
     public DayListView()
     {
@@ -26,7 +28,13 @@ public partial class DayListView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        (DataContext as DayListViewModel)?.WatchForNewDay();
+        _watched = DataContext as DayListViewModel;
+        _watched?.WatchForNewDay();
+        if (_watched is not null)
+        {
+            _watched.PropertyChanged += OnListChanged;
+        }
+
         _window = TopLevel.GetTopLevel(this) as Window;
         if (_window is not null)
         {
@@ -37,7 +45,13 @@ public partial class DayListView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        (DataContext as DayListViewModel)?.StopWatchingForNewDay();
+        _watched?.StopWatchingForNewDay();
+        if (_watched is not null)
+        {
+            _watched.PropertyChanged -= OnListChanged;
+            _watched = null;
+        }
+
         if (_window is not null)
         {
             _window.Activated -= OnWindowActivated;
@@ -47,6 +61,17 @@ public partial class DayListView : UserControl
 
     // Coming back to the window is a good moment to notice that a new day has started.
     private void OnWindowActivated(object? sender, EventArgs e) => (DataContext as DayListViewModel)?.ShowNewDay();
+
+    private void OnPastDays(object? sender, RoutedEventArgs e) => List.OpenHistory();
+
+    // Closing the past days puts the keyboard focus back on the button that opened them.
+    private void OnListChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DayListViewModel.History) && _watched?.History is null)
+        {
+            Dispatcher.UIThread.Post(() => PastDays.Focus(NavigationMethod.Directional));
+        }
+    }
 
     private static SectionViewModel Section(object? sender) => (SectionViewModel)((Control)sender!).DataContext!;
 

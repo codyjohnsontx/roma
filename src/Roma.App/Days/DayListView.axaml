@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="using:Roma.App"
              xmlns:days="using:Roma.App.Days"
              x:Class="Roma.App.Days.DayListView"
              x:DataType="days:DayListViewModel">
@@ -14,9 +15,16 @@
                   Margin="{DynamicResource RomaPagePadding}"
                   Spacing="{DynamicResource RomaSectionGap}">
 
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource RomaGap}">
-          <TextBlock Name="Date" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
-          <TextBlock Grid.Column="1" Name="Progress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource RomaGap}">
+          <Button Grid.ColumnSpan="2" Name="PastDays" Classes="quiet" Click="OnPastDays" HorizontalAlignment="Right" Margin="{DynamicResource RomaTrailingButtonMargin}"
+                  AutomationProperties.Name="Past days">
+            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaSmallGap}">
+              <Path Classes="icon" Data="{DynamicResource RomaHistoryIcon}" />
+              <TextBlock Text="Past days" />
+            </StackPanel>
+          </Button>
+          <TextBlock Grid.Row="1" Name="Date" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Name="Progress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
         </Grid>
 
         <ItemsControl Name="SectionList" ItemsSource="{Binding Sections}" IsVisible="{Binding !!Sections.Count}">
@@ -94,6 +102,9 @@
                                   <Border Classes="tag setup" IsVisible="{Binding SetupText, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <TextBlock Text="{Binding SetupText}" />
                                   </Border>
+                                  <app:SpokenTextBlock Name="Streak" Classes="muted small" Text="{Binding StreakText}" VerticalAlignment="Center"
+                                                       AutomationProperties.Name="{Binding StreakSpoken}"
+                                                       IsVisible="{Binding StreakText, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                 </WrapPanel>
                                 <Button Grid.Column="2" Name="Delete" Classes="quiet icon" Click="OnDelete" VerticalAlignment="Top"
                                         AutomationProperties.Name="{Binding DeleteName}" ToolTip.Tip="Delete">

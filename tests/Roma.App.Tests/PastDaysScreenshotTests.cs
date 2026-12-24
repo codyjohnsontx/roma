@@ -1,0 +1,112 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Styling;
+using Xunit;
+
+namespace Roma.App.Tests;
+
+/// <summary>
+/// Draws today's list with its streaks, the past days and a past day, in each theme and size.
+/// The pictures are kept when ROMA_SCREENSHOTS names a folder.
+/// </summary>
+public sealed class PastDaysScreenshotTests : PastDaysTest
+{
+    [AvaloniaTheory]
+    [InlineData("Light", 600, 720)]
+    [InlineData("Dark", 600, 720)]
+    [InlineData("Light", 360, 400)]
+    [InlineData("Dark", 360, 400)]
+    [InlineData("Light", 1100, 800)]
+    public void Today_with_streaks(string theme, int width, int height)
+    {
+        SeedNineDays();
+        var screen = Start(theme, width, height);
+
+        AssertDrawn(screen, $"history-today-{theme.ToLowerInvariant()}-{width}x{height}");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Light", 600, 720)]
+    [InlineData("Dark", 600, 720)]
+    [InlineData("Light", 360, 400)]
+    [InlineData("Dark", 360, 400)]
+    [InlineData("Light", 1100, 800)]
+    public void The_days_to_pick_from(string theme, int width, int height)
+    {
+        SeedNineDays();
+        var screen = Start(theme, width, height);
+        screen.Click("Past days");
+
+        AssertDrawn(screen, $"history-days-{theme.ToLowerInvariant()}-{width}x{height}");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Light", 600, 720, 21)]
+    [InlineData("Dark", 600, 720, 21)]
+    [InlineData("Light", 360, 400, 21)]
+    [InlineData("Dark", 360, 400, 21)]
+    [InlineData("Light", 1100, 800, 21)]
+    [InlineData("Light", 600, 720, 16)]
+    [InlineData("Dark", 360, 560, 16)]
+    public void A_past_day(string theme, int width, int height, int decemberDay)
+    {
+        SeedNineDays();
+        var screen = Start(theme, width, height);
+        screen.Click("Past days");
+        screen.OpenPastDay(Dec(decemberDay).ToString("dddd, MMMM d", System.Globalization.CultureInfo.InvariantCulture));
+
+        AssertDrawn(screen, $"history-day{decemberDay}-{theme.ToLowerInvariant()}-{width}x{height}");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public void No_past_days_yet(string theme)
+    {
+        var screen = Start(theme, 600, 720);
+        screen.Click("Past days");
+
+        AssertDrawn(screen, $"history-none-{theme.ToLowerInvariant()}");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public void Keyboard_focus_on_a_day_and_on_the_step_buttons(string theme)
+    {
+        SeedNineDays();
+        var screen = Start(theme, 600, 720);
+        screen.Press(PhysicalKey.Tab);
+        screen.Press(PhysicalKey.Enter);
+        screen.Press(PhysicalKey.Tab);
+        AssertDrawn(screen, $"history-focus-day-{theme.ToLowerInvariant()}");
+
+        screen.Press(PhysicalKey.Enter);
+        screen.Press(PhysicalKey.Tab);
+        AssertDrawn(screen, $"history-focus-step-{theme.ToLowerInvariant()}");
+    }
+
+    [AvaloniaFact]
+    public void A_day_with_long_names_and_a_day_with_nothing_on_it()
+    {
+        SeedLongNamesThenNothing();
+        var screen = Start("Light", 360, 560);
+        screen.Click("Past days");
+        AssertDrawn(screen, "history-days-odd-light-360x560");
+
+        screen.OpenPastDay("Saturday, December 19");
+        AssertDrawn(screen, "history-day-long-light-360x560");
+
+        screen.Click("Next day");
+        AssertDrawn(screen, "history-day-nothing-light-360x560");
+    }
+
+    private Screen Start(string theme, int width, int height)
+    {
+        var screen = Start(width, height);
+        screen.Window.RequestedThemeVariant = theme == "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+        return screen;
+    }
+
+    private static void AssertDrawn(Screen screen, string name) => Screenshots.AssertDrawn(screen, Screenshots.Capture(screen, name));
+}

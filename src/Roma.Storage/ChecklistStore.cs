@@ -7,6 +7,7 @@ namespace Roma.Storage;
 /// The checklist as the local database holds it. The rules stay in <see cref="Checklist"/>:
 /// change it there, then call <see cref="Save"/>, which writes the fields changed here since the last load or save.
 /// Which sections are collapsed is kept here too, because that is local to this computer.
+/// Time entries are read for the history and never written here: the timer adds them.
 /// </summary>
 public sealed class ChecklistStore
 {
@@ -35,7 +36,8 @@ public sealed class ChecklistStore
                 context.Sections.AsNoTracking().ToList(),
                 context.RoutineItems.AsNoTracking().ToList(),
                 context.RoutineChecks.AsNoTracking().ToList(),
-                context.OneOffItems.AsNoTracking().ToList());
+                context.OneOffItems.AsNoTracking().ToList(),
+                context.TimeEntries.AsNoTracking().ToList());
             return new ChecklistStore(database, checklist, context.Set<CollapsedSection>().AsNoTracking().Select(c => c.SectionId).ToList());
         }
         catch (Exception e) when (e is not RomaDatabaseException)

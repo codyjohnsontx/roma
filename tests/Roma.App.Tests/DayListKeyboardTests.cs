@@ -19,7 +19,9 @@ public sealed class DayListKeyboardTests : ScreenTest
     {
         var screen = Start();
 
-        // The first Tab lands on the only field of an empty list.
+        // The first Tab lands on the way to the past days, the next on the only field of an empty list.
+        screen.Press(PhysicalKey.Tab);
+        Assert.Equal("Past days", screen.FocusedName);
         screen.Press(PhysicalKey.Tab);
         Assert.Equal("New section name", screen.FocusedName);
         screen.Type("Home");
@@ -104,7 +106,9 @@ public sealed class DayListKeyboardTests : ScreenTest
         SeedBusyDay();
         var screen = Start();
 
-        Assert.Equal("every day, 30 min", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Practice guitar")));
+        Assert.Equal(
+            "every day, 30 min, done 0 of the last 7 days, 0 minutes this week",
+            Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Practice guitar")));
         Assert.Equal("carried 3 days", Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Call the bank")));
         Assert.Null(Avalonia.Automation.AutomationProperties.GetHelpText(screen.CheckBox("Read chapter 3")));
     }

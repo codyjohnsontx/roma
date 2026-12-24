@@ -1,0 +1,152 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="using:Roma.App"
+             xmlns:history="using:Roma.App.History"
+             x:Class="Roma.App.History.HistoryView"
+             x:DataType="history:HistoryViewModel"
+             KeyDown="OnKey">
+  <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <Panel MaxWidth="{DynamicResource RomaColumnWidth}" Margin="{DynamicResource RomaPagePadding}">
+
+      <!-- The days to pick from -->
+      <StackPanel Spacing="{DynamicResource RomaSectionGap}" IsVisible="{Binding IsShowingDays}">
+        <Grid RowDefinitions="Auto,Auto">
+          <Button Name="BackToToday" Classes="quiet" Click="OnClose" HorizontalAlignment="Left" Margin="{DynamicResource RomaLeadingButtonMargin}"
+                  AutomationProperties.Name="Back to today">
+            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaSmallGap}">
+              <Path Classes="icon" Data="{DynamicResource RomaBackIcon}" />
+              <TextBlock Text="Today" />
+            </StackPanel>
+          </Button>
+          <TextBlock Grid.Row="1" Name="HistoryTitle" Classes="title" Text="Past days" AutomationProperties.HeadingLevel="1" />
+        </Grid>
+
+        <TextBlock Name="NoDays" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasNoDays}"
+                   Text="No past days yet. A day shows here once it is over." />
+
+        <ItemsControl ItemsSource="{Binding Months}" IsVisible="{Binding !HasNoDays}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="{DynamicResource RomaSectionGap}" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="history:PastMonth">
+              <Border Classes="section">
+                <StackPanel>
+                  <TextBlock Name="MonthName" Text="{Binding Name}" FontWeight="{DynamicResource RomaStrongWeight}"
+                             Margin="{DynamicResource RomaPlainHeaderPadding}" AutomationProperties.HeadingLevel="2" />
+                  <ItemsControl ItemsSource="{Binding Days}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="history:PastDayRow">
+                        <Border Classes="row">
+                          <Button Name="Day" Classes="quiet" Click="OnOpenDay"
+                                  Margin="{DynamicResource RomaDayRowMargin}" Padding="{DynamicResource RomaDayRowPadding}"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                  AutomationProperties.Name="{Binding SpokenName}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource RomaGap}">
+                              <StackPanel>
+                                <TextBlock Name="DayDate" Text="{Binding DateText}" TextWrapping="Wrap" Foreground="{DynamicResource RomaInkBrush}" />
+                                <TextBlock Name="DaySummary" Classes="muted small" Text="{Binding SummaryText}" TextWrapping="Wrap" />
+                              </StackPanel>
+                              <Path Grid.Column="1" Classes="icon" Data="{DynamicResource RomaNextIcon}" VerticalAlignment="Center" />
+                            </Grid>
+                          </Button>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Button Name="OlderDays" Click="OnShowOlderDays" Content="Show older days" HorizontalAlignment="Left"
+                IsVisible="{Binding HasOlderDays}" />
+      </StackPanel>
+
+      <!-- The picked day, read-only -->
+      <Panel IsVisible="{Binding !IsShowingDays}">
+        <StackPanel Spacing="{DynamicResource RomaSectionGap}" DataContext="{Binding Day}" x:DataType="history:PastDayViewModel">
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="{DynamicResource RomaGap}">
+            <Button Name="BackToDays" Classes="quiet" Click="OnBackToDays" HorizontalAlignment="Left" Margin="{DynamicResource RomaLeadingButtonMargin}"
+                    AutomationProperties.Name="Back to past days">
+              <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaSmallGap}">
+                <Path Classes="icon" Data="{DynamicResource RomaBackIcon}" />
+                <TextBlock Text="Past days" />
+              </StackPanel>
+            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="{DynamicResource RomaTrailingButtonMargin}">
+              <Button Name="PreviousDay" Classes="quiet icon" Click="OnPreviousDay" IsEnabled="{Binding HasPrevious}"
+                      AutomationProperties.Name="Previous day" ToolTip.Tip="Previous day">
+                <Path Classes="icon" Data="{DynamicResource RomaPreviousIcon}" />
+              </Button>
+              <Button Name="NextDay" Classes="quiet icon" Click="OnNextDay" IsEnabled="{Binding HasNext}"
+                      AutomationProperties.Name="Next day" ToolTip.Tip="Next day">
+                <Path Classes="icon" Data="{DynamicResource RomaNextIcon}" />
+              </Button>
+            </StackPanel>
+            <!-- Read out when it changes, so stepping from day to day says which day is showing. -->
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Name="PastDate" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap"
+                       AutomationProperties.HeadingLevel="1" AutomationProperties.LiveSetting="Polite" />
+            <!-- Under the date, not beside it as today's progress is: with the logged time it is too long to share a line at the smallest size. -->
+            <app:SpokenTextBlock Grid.Row="2" Grid.ColumnSpan="2" Name="PastProgress" Classes="muted" Text="{Binding ProgressText}" TextWrapping="Wrap"
+                                 IsVisible="{Binding !IsEmpty}" AutomationProperties.Name="{Binding SpokenProgress}" />
+          </Grid>
+
+          <TextBlock Name="NothingThatDay" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsEmpty}"
+                     Text="Nothing was on the list on this day." />
+
+          <ItemsControl ItemsSource="{Binding Sections}" IsVisible="{Binding !IsEmpty}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="{DynamicResource RomaSectionGap}" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="history:PastSection">
+                <Border Classes="section">
+                  <StackPanel>
+                    <!-- The runs share one line of markup, because a line break between them would be drawn as a space. -->
+                    <app:SpokenTextBlock Name="SectionName" TextWrapping="Wrap" Margin="{DynamicResource RomaPlainHeaderPadding}"
+                                         AutomationProperties.HeadingLevel="2" AutomationProperties.Name="{Binding SpokenName}"><Run Text="{Binding Name}" FontWeight="{DynamicResource RomaStrongWeight}" /><Run Text=" " /><Run Text="{Binding CountText}" Foreground="{DynamicResource RomaMutedBrush}" /></app:SpokenTextBlock>
+                    <ItemsControl ItemsSource="{Binding Items}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="history:PastItem">
+                          <Border Classes="row">
+                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="{DynamicResource RomaRowPadding}" ColumnSpacing="{DynamicResource RomaSmallGap}">
+                              <!-- Not enabled: a past day shows its checks and cannot be changed. -->
+                              <CheckBox Name="Check" Classes="round" IsChecked="{Binding IsDone, Mode=OneWay}" IsEnabled="False" VerticalAlignment="Top"
+                                        AutomationProperties.Name="{Binding Title}"
+                                        AutomationProperties.HelpText="{Binding DetailsText}" />
+                              <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5"
+                                         ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
+                                <TextBlock Name="Title" Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Classes.done="{Binding IsDone}" />
+                                <Border Classes="tag every-day" IsVisible="{Binding IsEveryDay}">
+                                  <TextBlock Text="every day" />
+                                </Border>
+                                <Border Classes="tag carried" IsVisible="{Binding CarriedText, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                  <TextBlock Text="{Binding CarriedText}" />
+                                </Border>
+                              </WrapPanel>
+                              <app:SpokenTextBlock Grid.Column="2" Name="Time" Classes="muted" Text="{Binding TimeText}" VerticalAlignment="Top"
+                                                   Margin="{DynamicResource RomaRowTimeMargin}" AutomationProperties.Name="{Binding SpokenTime}"
+                                                   IsVisible="{Binding TimeText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Panel>
+
+    </Panel>
+  </ScrollViewer>
+</UserControl>

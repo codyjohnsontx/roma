@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Roma.Core.Days;
+using Roma.Core.Timers;
 using Xunit;
 
 namespace Roma.Storage.Tests;
@@ -185,6 +186,50 @@ public class ChecklistStoreTests : TempDatabase
         Assert.True(restarted.IsCollapsed(work.Id));
         Assert.False(restarted.IsCollapsed(home.Id));
         Assert.Equal(saved, NameChangedAt(database, work.Id));
+    }
+
+    [Fact]
+    public void Logged_time_is_loaded_for_the_history_and_saving_the_checklist_leaves_it_alone()
+    {
+        var database = Open();
+        var store = ChecklistStore.Load(database);
+        var home = store.Checklist.AddSection("Home");
+        var guitar = store.Checklist.AddRoutineItem(Dec22, home.Id, "Guitar");
+        store.Save();
+        using (var context = database.CreateContext())
+        {
+            // The timer will add these rows. Two entries on one day add up.
+            context.TimeEntries.Add(Entry(database, guitar.Id, 1500));
+            context.TimeEntries.Add(Entry(database, guitar.Id, 300));
+            context.SaveChanges();
+        }
+
+        var loaded = ChecklistStore.Load(Open());
+
+        var item = Assert.Single(loaded.Checklist.GetToday().Sections.Single().Items);
+        Assert.Equal(1800, item.LoggedSeconds);
+        Assert.Equal(new RoutineStreak(0, 1800), item.Streak);
+        Assert.Equal(2, loaded.Checklist.TimeEntries.Count);
+
+        loaded.Checklist.RenameSection(home.Id, "House");
+        loaded.Checklist.SetDone(Dec22, ItemKind.Routine, guitar.Id, true);
+        loaded.Save();
+
+        Assert.Equal(2L, Sql("SELECT COUNT(*) FROM TimeEntry WHERE IsDeleted = 0"));
+        Assert.Equal(new RoutineStreak(1, 1800), ChecklistStore.Load(Open()).Checklist.GetToday().Sections.Single().Items.Single().Streak);
+
+        TimeEntry Entry(RomaDatabase device, Guid itemId, int seconds) => new()
+        {
+            Id = Guid.NewGuid(),
+            ItemId = itemId,
+            ItemKind = ItemKind.Routine,
+            Day = Dec22,
+            StartedAtUtc = UtcNow,
+            EndedAtUtc = UtcNow.AddSeconds(seconds),
+            Seconds = seconds,
+            DeviceId = device.DeviceId,
+            Finished = true,
+        };
     }
 
     [Fact]

@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:days="using:Roma.App.Days"
+             xmlns:history="using:Roma.App.History"
+             x:Class="Roma.App.MainView"
+             x:DataType="days:DayListViewModel">
+  <!-- What the window shows: today's list, or the past days in its place while they are open. -->
+  <Panel>
+    <!-- Hidden, not removed, so it goes on watching for the new day. -->
+    <days:DayListView IsVisible="{Binding History, Converter={x:Static ObjectConverters.IsNull}}" />
+    <ContentControl Content="{Binding History}" IsVisible="{Binding History, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="history:HistoryViewModel">
+          <history:HistoryView />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Panel>
+</UserControl>

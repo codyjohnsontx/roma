@@ -1,7 +1,10 @@
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Xunit;
 
 namespace Roma.App.Tests;
 
@@ -26,9 +29,38 @@ internal static class Screenshots
         return frame;
     }
 
+    /// <summary>
+    /// Checks that the picture has the size of the window and that text was really drawn in it:
+    /// a line of text that is inside the window shows in its own colour on its background, with shades between at the edges of the letters.
+    /// </summary>
+    public static void AssertDrawn(Screen screen, WriteableBitmap frame)
+    {
+        Assert.Equal((int)screen.Window.ClientSize.Width, frame.PixelSize.Width);
+        var window = new Rect(screen.Window.ClientSize);
+        var (text, corner) = screen.Shown<TextBlock>()
+            .Where(t => t.Bounds.Width >= 1 && t.Bounds.Height >= 1 && (t.Text?.Length > 0 || t.Inlines?.Count > 0))
+            .Select(t => (Text: t, Corner: t.TranslatePoint(default, screen.Window)!.Value))
+            .First(t => window.Contains(new Rect(t.Corner, t.Text.Bounds.Size)));
+        var colours = new HashSet<int>();
+        for (var y = 0; y < (int)text.Bounds.Height; y++)
+        {
+            for (var x = 0; x < (int)text.Bounds.Width; x++)
+            {
+                colours.Add(ColourAt(frame, (int)corner.X + x, (int)corner.Y + y));
+            }
+        }
+
+        Assert.True(colours.Count > 2, "The text was not drawn.");
+    }
+
     /// <summary>The colour of one pixel as 0xRRGGBB.</summary>
     public static int ColourAt(WriteableBitmap frame, int x, int y)
     {
+        // Reading outside the picture would read memory that is not its own.
+        ArgumentOutOfRangeException.ThrowIfNegative(x);
+        ArgumentOutOfRangeException.ThrowIfNegative(y);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(x, frame.PixelSize.Width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, frame.PixelSize.Height);
         using var pixels = frame.Lock();
         var pixel = Marshal.ReadInt32(pixels.Address, (y * pixels.RowBytes) + (x * 4));
         var (first, second, third) = ((pixel >> 16) & 0xFF, (pixel >> 8) & 0xFF, pixel & 0xFF);

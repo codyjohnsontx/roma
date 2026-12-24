@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Roma.App.History;
 using Roma.Core.Days;
 using Roma.Storage;
 
@@ -25,6 +26,7 @@ public sealed class DayListViewModel : ObservableObject
     private string _progressText = "";
     private string _newSectionName = "";
     private string? _saveError;
+    private HistoryViewModel? _history;
 
     public DayListViewModel(ChecklistStore store)
     {
@@ -61,8 +63,22 @@ public sealed class DayListViewModel : ObservableObject
         private set => Set(ref _saveError, value);
     }
 
+    /// <summary>The past days view while it is open. It is null while today's list is showing.</summary>
+    public HistoryViewModel? History
+    {
+        get => _history;
+        private set => Set(ref _history, value);
+    }
+
     private Checklist Checklist => _store.Checklist;
     private DayClock Clock => Checklist.Clock;
+
+    /// <summary>Shows the past days in place of today's list, until the view is closed.</summary>
+    public void OpenHistory()
+    {
+        ShowNewDay();
+        History = new HistoryViewModel(Checklist, () => History = null);
+    }
 
     /// <summary>Adds the typed section at the end of the list.</summary>
     public void AddSection()
@@ -87,6 +103,8 @@ public sealed class DayListViewModel : ObservableObject
         }
 
         Refresh();
+        // Yesterday has just become a past day.
+        History?.Refresh();
         return true;
     }
 
