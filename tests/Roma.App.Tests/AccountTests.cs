@@ -368,6 +368,52 @@ public sealed class AccountTests
     }
 
     [Fact]
+    public async Task A_refresh_that_waited_for_another_copy_leaves_a_sign_in_that_has_begun_since_alone()
+    {
+        Func<Uri, Task<bool>> browser = _server.Browser;
+        var account = NewAccount(page => browser(page));
+        await account.SignIn();
+        AccessTokenRunsOut();
+        var otherCopy = _store.TryLock()!;
+        var refreshing = account.GetAccessToken();
+        Assert.True(account.IsChecking);
+
+        await account.SignOut();
+        browser = _ => Task.FromResult(true);
+        var signingIn = account.SignIn();
+        otherCopy.Dispose();
+
+        Assert.Null(await refreshing);
+        Assert.True(account.IsSigningIn);
+        account.CancelSignIn();
+        await signingIn;
+        Assert.True(account.IsSignedOut);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_waited_for_another_copy_does_not_use_up_the_token_of_a_newer_sign_in()
+    {
+        var account = await SignedIn();
+        AccessTokenRunsOut();
+        var otherCopy = _store.TryLock()!;
+        var refreshing = account.GetAccessToken();
+        Assert.True(account.IsChecking);
+
+        await account.SignOut();
+        await account.SignIn();
+        var newer = _server.RefreshToken!;
+        otherCopy.Dispose();
+
+        Assert.Null(await refreshing);
+        Assert.True(account.IsSignedIn);
+        Assert.Equal(0, _server.Refreshes);
+        Assert.Equal(newer, _server.RefreshToken);
+        Assert.Contains(newer, _store.Text);
+        AccessTokenRunsOut();
+        Assert.NotNull(await account.GetAccessToken());
+    }
+
+    [Fact]
     public async Task Without_a_keyring_the_sign_in_lasts_until_Roma_closes()
     {
         _store.CannotRead = _store.CannotWrite = _store.CannotClear = true;

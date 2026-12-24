@@ -325,9 +325,14 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         var signOuts = _signOuts;
         using var held = await LockStore();
         // Another copy of Roma may have refreshed, signed out or signed in again since this one last looked.
-        if (await UseStore(() => Read(_store)) is not { } saved)
+        var isSignedOutHere = false;
+        if (await UseStore(() => (isSignedOutHere = _signOuts != signOuts) ? null : Read(_store)) is not { } saved)
         {
-            End(null);
+            if (!isSignedOutHere)
+            {
+                End(null);
+            }
+
             return null;
         }
 
