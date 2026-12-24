@@ -7,7 +7,7 @@ using Xunit;
 namespace Roma.Server.Tests;
 
 /// <summary>
-/// A new, migrated database for each test, dropped afterwards, on the Postgres server that
+/// A new database for each test, migrated unless Prepare is overridden, dropped afterwards, on the Postgres server that
 /// ROMA_TEST_POSTGRES names. Without that variable the tests are skipped, except in CI, where they fail.
 /// </summary>
 public abstract class PostgresDatabase : IAsyncLifetime
@@ -42,7 +42,7 @@ public abstract class PostgresDatabase : IAsyncLifetime
         await Prepare();
     }
 
-    /// <summary>Makes the database and its tables, before each test.</summary>
+    /// <summary>Makes the database before each test, with its tables unless overridden.</summary>
     protected virtual Task Prepare() => Use(context => context.Database.MigrateAsync(Cancel));
 
     public async ValueTask DisposeAsync()
