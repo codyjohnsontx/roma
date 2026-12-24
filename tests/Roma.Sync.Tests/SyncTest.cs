@@ -7,14 +7,16 @@ using Xunit;
 namespace Roma.Sync.Tests;
 
 /// <summary>Computers that sync through the real server code and Postgres, all in this process.</summary>
-public abstract class SyncTest : PostgresDatabase, IDisposable
+public abstract class SyncTest : PostgresDatabase
 {
     private readonly List<Computer> _computers = [];
 
-    void IDisposable.Dispose()
+    // Not IDisposable: xunit calls only DisposeAsync on a class that has both.
+    public override async ValueTask DisposeAsync()
     {
-        _computers.ForEach(c => c.Dispose());
         GC.SuppressFinalize(this);
+        _computers.ForEach(c => c.Dispose());
+        await base.DisposeAsync();
     }
 
     internal Computer NewComputer()

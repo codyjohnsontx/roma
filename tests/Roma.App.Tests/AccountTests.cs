@@ -228,7 +228,8 @@ public sealed class AccountTests
         AccessTokenRunsOut();
         var answer = _server.Hold = new TaskCompletionSource();
         var refreshing = account.GetAccessToken();
-        await Until(() => _server.Requests.Count == 2);
+        // The sign-in's token request, then the one that wakes the server, then the refresh itself.
+        await Until(() => _server.Requests.Count == 3);
         using var keyring = _store.HoldRead = new ManualResetEventSlim();
         answer.SetResult();
         await Until(() => _server.Refreshes == 1);

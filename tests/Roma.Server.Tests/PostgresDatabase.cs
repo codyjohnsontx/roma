@@ -42,7 +42,7 @@ public abstract class PostgresDatabase : IAsyncLifetime
         await Use(context => context.Database.MigrateAsync(Cancel));
     }
 
-    public async ValueTask DisposeAsync()
+    public virtual async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
         if (_server is not null)
