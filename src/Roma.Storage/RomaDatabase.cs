@@ -113,7 +113,7 @@ public sealed class RomaDatabase
     private Guid ReadOrMakeDeviceId()
     {
         using var context = CreateContext();
-        // One statement, so two copies of the app starting together agree on the id.
+        // Keeps the id from the first start. The migration lock is still held, so copies starting together agree on it.
         context.Database.ExecuteSql(
             $"INSERT OR IGNORE INTO LocalDevice (Key, DeviceId) VALUES ({LocalDevice.OnlyKey}, {Guid.NewGuid()})");
         return context.Set<LocalDevice>().AsNoTracking().Single().DeviceId;
