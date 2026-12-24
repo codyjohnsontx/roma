@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Roma.App.SignIn;
 using Roma.Core.Days;
 using Roma.Storage;
 
@@ -26,13 +27,17 @@ public sealed class DayListViewModel : ObservableObject
     private string _newSectionName = "";
     private string? _saveError;
 
-    public DayListViewModel(ChecklistStore store)
+    public DayListViewModel(ChecklistStore store, Account? account = null)
     {
+        Account = account;
         _store = store;
         Refresh();
     }
 
     public ObservableCollection<SectionViewModel> Sections { get; } = [];
+
+    /// <summary>The account menu's sign-in, or null when this build has no server to sign in to.</summary>
+    public Account? Account { get; }
 
     /// <summary>The day the list shows, such as "Tuesday, December 22".</summary>
     public string DateText

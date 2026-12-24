@@ -19,6 +19,7 @@ public partial class DayListView : UserControl
     public DayListView()
     {
         InitializeComponent();
+        AccountNotice.Menu = AccountMenu;
     }
 
     private DayListViewModel List => (DayListViewModel)DataContext!;
