@@ -1,6 +1,8 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Roma.Core.Days;
+using Roma.Core.Timers;
 using Roma.Core.Tests;
 using Roma.Storage;
 
@@ -27,18 +29,35 @@ public abstract class ScreenTest : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Starts the app on the test database. Each call is a restart: the window before it is closed first.</summary>
-    internal Screen Start(double? width = null, double? height = null)
+    /// <summary>
+    /// Starts the app on the test database. Each call is a restart: the window before it is closed first.
+    /// The app reads the test's clock unless another one is given.
+    /// </summary>
+    internal Screen Start(double? width = null, double? height = null, TimeProvider? time = null)
     {
         _window?.Close();
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-        _window = App.OpenMainWindow(DbPath, Clock);
+        _window = App.OpenMainWindow(DbPath, time ?? Clock);
         _window.Width = width ?? _window.Width;
         _window.Height = height ?? _window.Height;
         _window.Show();
         var screen = new Screen(_window);
         screen.Settle();
         return screen;
+    }
+
+    /// <summary>Closes the app, so the clock can move on while it is not running. <see cref="Start"/> opens it again.</summary>
+    protected void Quit()
+    {
+        _window?.Close();
+        _window = null;
+    }
+
+    /// <summary>Moves the clock on while the app runs and lets the app react, as a second or a night's sleep passing does.</summary>
+    internal void Pass(Screen screen, TimeSpan time)
+    {
+        Clock.Advance(time);
+        screen.Settle();
     }
 
     /// <summary>Puts rows in the database before the app starts, through the same rules the app uses.</summary>
@@ -60,6 +79,27 @@ public abstract class ScreenTest : IDisposable
         .. Saved().Sections.Single(s => s.Name == section).Items
             .Select(i => $"{(i.IsDone ? "[x]" : "[ ]")} {i.Title}{(i.Kind == ItemKind.Routine ? " (every day)" : "")}"),
     ];
+
+    /// <summary>Every timer in the database file, oldest first.</summary>
+    protected IReadOnlyList<TimerRun> SavedTimers()
+    {
+        using var context = RomaDatabase.Open(DbPath, Clock).CreateContext();
+        return [.. context.TimerRuns.AsNoTracking().AsEnumerable().OrderBy(r => r.StartedAtUtc)];
+    }
+
+    /// <summary>The logged focus time in the database file, oldest first, as "Title: seconds", with "(finished)" after a whole phase.</summary>
+    protected IReadOnlyList<string> SavedTime()
+    {
+        using var context = RomaDatabase.Open(DbPath, Clock).CreateContext();
+        var titles = context.RoutineItems.AsNoTracking().AsEnumerable().Select(i => (i.Id, i.Title))
+            .Concat(context.OneOffItems.IgnoreQueryFilters().AsNoTracking().AsEnumerable().Select(i => (i.Id, i.Title)))
+            .ToDictionary(i => i.Id, i => i.Title);
+        return
+        [
+            .. context.TimeEntries.AsNoTracking().AsEnumerable().OrderBy(e => e.EndedAtUtc)
+                .Select(e => $"{titles[e.ItemId]}: {e.Seconds}{(e.Finished ? " (finished)" : "")}"),
+        ];
+    }
 
     protected IReadOnlyList<string> SavedSections() => [.. Saved().Sections.Select(s => s.Name)];
 

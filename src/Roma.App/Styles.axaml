@@ -15,6 +15,27 @@
   <Style Selector="TextBlock.error">
     <Setter Property="Foreground" Value="{DynamicResource RomaErrorBrush}" />
   </Style>
+  <Style Selector="TextBlock.small">
+    <Setter Property="FontSize" Value="{DynamicResource RomaTagFontSize}" />
+  </Style>
+  <!-- The small line over a group of options in the timer picker. -->
+  <Style Selector="TextBlock.caption">
+    <Setter Property="Margin" Value="{DynamicResource RomaCaptionMargin}" />
+  </Style>
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="{DynamicResource RomaHeadingFontSize}" />
+    <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
+  </Style>
+  <!-- The time left in the timer bar. Its digits are all one width, so the bar does not shift each second. -->
+  <Style Selector="TextBlock.time">
+    <Setter Property="FontSize" Value="{DynamicResource RomaTimeFontSize}" />
+    <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
+    <Setter Property="FontFeatures" Value="+tnum" />
+    <Setter Property="Foreground" Value="{DynamicResource RomaAccentBrush}" />
+  </Style>
+  <Style Selector="TextBlock.time.paused">
+    <Setter Property="Foreground" Value="{DynamicResource RomaMutedBrush}" />
+  </Style>
   <Style Selector="TextBlock.done">
     <Setter Property="Foreground" Value="{DynamicResource RomaMutedBrush}" />
     <Setter Property="TextDecorations" Value="Strikethrough" />
@@ -46,6 +67,23 @@
   <Style Selector="Border.row">
     <Setter Property="BorderBrush" Value="{DynamicResource RomaRowLineBrush}" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+
+  <!-- A box that floats over the screen: the timer picker and the timer bar. -->
+  <Style Selector="Border.popup">
+    <Setter Property="Background" Value="{DynamicResource RomaPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaPopupRadius}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource RomaPopupShadow}" />
+  </Style>
+
+  <!-- The dot on the row of the item whose timer is running or paused. -->
+  <Style Selector="Ellipse.running">
+    <Setter Property="Width" Value="{DynamicResource RomaRunningDotSize}" />
+    <Setter Property="Height" Value="{DynamicResource RomaRunningDotSize}" />
+    <Setter Property="Fill" Value="{DynamicResource RomaAccentBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
   <Style Selector="Border.tag">

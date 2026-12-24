@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Roma.Core.Days;
+using Roma.Core.Timers;
 
 namespace Roma.Storage;
 
 /// <summary>
 /// The checklist as the local database holds it. The rules stay in <see cref="Checklist"/>:
-/// change it there, then call <see cref="Save"/>, which writes the fields changed here since the last load or save.
+/// change it there, then call <see cref="Save()"/>, which writes the fields changed here since the last load or save.
+/// A <see cref="TimerEngine"/> over this checklist is saved with <see cref="Save(TimerUpdate)"/>.
 /// Which sections are collapsed is kept here too, because that is local to this computer.
 /// </summary>
 public sealed class ChecklistStore
@@ -23,6 +25,35 @@ public sealed class ChecklistStore
     }
 
     public Checklist Checklist { get; }
+
+    /// <summary>This computer's device id, which a <see cref="TimerEngine"/> needs.</summary>
+    public Guid DeviceId => _database.DeviceId;
+
+    /// <summary>Reads the checklist again, as a new store. This one is left as it is.</summary>
+    /// <exception cref="RomaDatabaseException">The stored rows cannot be read.</exception>
+    public ChecklistStore Reload() => Load(_database);
+
+    /// <summary>
+    /// The timer this computer was running or had paused when it was last saved, or null.
+    /// Give it to a <see cref="TimerEngine"/> to go on with it after a restart.
+    /// </summary>
+    /// <exception cref="RomaDatabaseException">The stored timer cannot be read.</exception>
+    public TimerRun? LoadTimer()
+    {
+        try
+        {
+            using var context = _database.CreateContext();
+            var deviceId = DeviceId;
+            return context.TimerRuns.AsNoTracking()
+                .Where(r => r.DeviceId == deviceId && (r.State == TimerRunState.Running || r.State == TimerRunState.Paused))
+                .OrderByDescending(r => r.StartedAtUtc)
+                .FirstOrDefault();
+        }
+        catch (Exception e) when (e is not RomaDatabaseException)
+        {
+            throw new RomaDatabaseException(_database.FilePath, e.Message, e);
+        }
+    }
 
     /// <exception cref="RomaDatabaseException">The stored rows cannot be read.</exception>
     public static ChecklistStore Load(RomaDatabase database)
@@ -49,7 +80,19 @@ public sealed class ChecklistStore
     /// Only the changed fields of a row are written, so a second copy of the app keeps its changes to the others.
     /// If it fails nothing is written, and the next save tries the same rows again.
     /// </summary>
-    public void Save()
+    public void Save() => Save(timerRows: []);
+
+    /// <summary>
+    /// Saves what one call to a <see cref="TimerEngine"/> over this checklist did: the timer and its logged time,
+    /// together with every change to the checklist since the last load or save, in one transaction.
+    /// If it throws, nothing was written and the engine and the checklist are ahead of the database:
+    /// <see cref="Reload"/>, <see cref="LoadTimer"/> and make a new engine before changing anything else.
+    /// </summary>
+    public void Save(TimerUpdate update) =>
+        // The engine's changes to items and checks are in the checklist, so they are written as its changed fields.
+        Save(update.Rows.Where(row => row is TimerRun or TimeEntry));
+
+    private void Save(IEnumerable<object> timerRows)
     {
         var rows = Rows(Checklist);
         using var context = _database.CreateContext();
@@ -68,6 +111,11 @@ public sealed class ChecklistStore
             {
                 context.Delete(row);
             }
+        }
+
+        foreach (var row in timerRows)
+        {
+            context.Put(row);
         }
 
         context.SaveChanges();

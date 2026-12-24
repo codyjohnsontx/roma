@@ -3,14 +3,17 @@ using System.Globalization;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Roma.App.Timers;
 using Roma.Core.Days;
+using Roma.Core.Timers;
 using Roma.Storage;
 
 namespace Roma.App.Days;
 
 /// <summary>
-/// The day list screen: today's date, progress and sections. Every change goes through the
-/// <see cref="Checklist"/> rules and is saved at once, so the screen holds no rule of its own.
+/// The day list screen: today's date, progress and sections, the timer picker and the timer bar.
+/// Every change goes through the <see cref="Checklist"/> rules or the <see cref="TimerEngine"/> and is saved at once,
+/// so the screen holds no rule of its own.
 /// </summary>
 public sealed class DayListViewModel : ObservableObject
 {
@@ -18,21 +21,42 @@ public sealed class DayListViewModel : ObservableObject
     // would fire late after the computer sleeps or the clock is changed.
     private static readonly TimeSpan LongestDayCheckWait = TimeSpan.FromMinutes(1);
 
-    private readonly ChecklistStore _store;
+    private ChecklistStore _store;
+    private TimerEngine _engine;
+    private bool _isAheadOfDatabase;
+    private bool _isFollowingClock;
     private ITimer? _dayTimer;
+    private ITimer? _secondTimer;
+    private (ItemKind Kind, Guid Id)? _timedItem;
     private DateOnly _day;
     private string _dateText = "";
     private string _progressText = "";
     private string _newSectionName = "";
     private string? _saveError;
+    private TimerPickerViewModel? _picker;
 
+    /// <exception cref="RomaDatabaseException">The stored timer cannot be read.</exception>
     public DayListViewModel(ChecklistStore store)
     {
         _store = store;
+        _engine = new TimerEngine(store.Checklist, store.DeviceId, store.LoadTimer());
+        Timer = new TimerBarViewModel(this);
+        // A timer that ended while Roma was closed is finished here, at its stored end time.
+        ChangeTimer(engine => engine.Tick());
         Refresh();
     }
 
     public ObservableCollection<SectionViewModel> Sections { get; } = [];
+
+    /// <summary>The bar that shows the running or paused timer.</summary>
+    public TimerBarViewModel Timer { get; }
+
+    /// <summary>The open timer picker, or null when it is closed.</summary>
+    public TimerPickerViewModel? Picker
+    {
+        get => _picker;
+        private set => Set(ref _picker, value);
+    }
 
     /// <summary>The day the list shows, such as "Tuesday, December 22".</summary>
     public string DateText
@@ -61,6 +85,12 @@ public sealed class DayListViewModel : ObservableObject
         private set => Set(ref _saveError, value);
     }
 
+    /// <summary>
+    /// The timer of this item is about to leave the bar, because it was stopped or it finished.
+    /// It is raised while the bar still shows.
+    /// </summary>
+    public event Action<ItemKind, Guid>? TimerEnding;
+
     private Checklist Checklist => _store.Checklist;
     private DayClock Clock => Checklist.Clock;
 
@@ -86,28 +116,91 @@ public sealed class DayListViewModel : ObservableObject
             item.IsAskingDelete = false;
         }
 
+        // The picker was opened from a row of the day that is over.
+        Picker = null;
         Refresh();
         return true;
     }
 
-    /// <summary>Starts showing the new day when it begins at 4:00 AM, until <see cref="StopWatchingForNewDay"/>.</summary>
-    public void WatchForNewDay()
+    /// <summary>
+    /// Starts following the clock, until <see cref="StopFollowingClock"/>: the new day is shown when it begins
+    /// at 4:00 AM, and the timer bar is redrawn each second while a timer runs.
+    /// </summary>
+    public void FollowClock()
     {
-        if (_dayTimer is null)
+        if (!_isFollowingClock)
         {
-            ShowNewDay();
-            _dayTimer = Clock.Time.CreateTimer(_ => Dispatcher.UIThread.Post(OnDayTimer), null, NextDayCheck(), Timeout.InfiniteTimeSpan);
+            _isFollowingClock = true;
+            _dayTimer = Clock.Time.CreateTimer(_ => Dispatcher.UIThread.Post(OnDayTimer), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _secondTimer = Clock.Time.CreateTimer(_ => Dispatcher.UIThread.Post(OnSecond), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            CatchUp();
+            _dayTimer.Change(NextDayCheck(), Timeout.InfiniteTimeSpan);
         }
     }
 
-    public void StopWatchingForNewDay()
+    public void StopFollowingClock()
     {
+        _isFollowingClock = false;
         _dayTimer?.Dispose();
         _dayTimer = null;
+        _secondTimer?.Dispose();
+        _secondTimer = null;
+    }
+
+    /// <summary>
+    /// Shows what the clock says now: the new day if one has started, and the timer with the phases that have ended
+    /// since the last look. Call it when the window comes back, because the computer may have slept.
+    /// </summary>
+    public void CatchUp()
+    {
+        ShowNewDay();
+        ChangeTimer(engine => engine.Tick());
+    }
+
+    /// <summary>Starts the timer the picker describes and closes the picker. A timer that is still going is stopped first.</summary>
+    public void StartTimer()
+    {
+        // The item's row belongs to yesterday when a new day has started. Showing the new day closes the picker.
+        if (Picker is not { Setup: { } setup } picker || ShowNewDay())
+        {
+            return;
+        }
+
+        Picker = null;
+        ChangeTimer(engine => engine.Start(picker.ItemKind, picker.ItemId, setup, picker.Remember));
+    }
+
+    /// <summary>Closes the timer picker. Nothing is started or saved.</summary>
+    public void ClosePicker() => Picker = null;
+
+    public void PauseOrResumeTimer() =>
+        ChangeTimer(engine => engine.Current is { State: TimerRunState.Paused } ? engine.Resume() : engine.Pause());
+
+    /// <summary>Stops the timer. Its focus time so far is logged and its item stays unchecked.</summary>
+    public void StopTimer() => ChangeTimer(engine => engine.Stop());
+
+    internal void OpenPicker(ItemViewModel item)
+    {
+        // The row belongs to yesterday when a new day has started, so the new day is shown instead.
+        if (!ShowNewDay() && ReloadIfAhead())
+        {
+            // A timer that has just ended is not one that Start would stop, and it can have taken the item off the list.
+            ChangeTimer(engine => engine.Tick());
+            if (Sections.Any(section => section.Items.Contains(item)))
+            {
+                Picker = new TimerPickerViewModel(this, item);
+                ShowTimer();
+            }
+        }
     }
 
     internal void SetCollapsed(SectionViewModel section, bool collapsed)
     {
+        if (!ReloadIfAhead())
+        {
+            return;
+        }
+
         Save();
         try
         {
@@ -157,15 +250,37 @@ public sealed class DayListViewModel : ObservableObject
         }
         else
         {
-            ChangeItem(() => Checklist.DeleteOneOffItem(_day, item.Id));
+            RemoveItem(item, () => Checklist.DeleteOneOffItem(_day, item.Id));
         }
     }
 
     internal void RemoveFromToday(ItemViewModel item) =>
-        ChangeItem(() => Checklist.RemoveRoutineItemFromDay(_day, item.Id));
+        RemoveItem(item, () => Checklist.RemoveRoutineItemFromDay(_day, item.Id));
 
     internal void StopRepeating(ItemViewModel item) =>
-        ChangeItem(() => Checklist.StopRepeating(_day, item.Id));
+        RemoveItem(item, () => Checklist.StopRepeating(_day, item.Id));
+
+    /// <summary>
+    /// Takes an item off the list. Its timer is stopped first, which logs the focus time so far.
+    /// The item stays when the stop cannot be saved.
+    /// </summary>
+    private void RemoveItem(ItemViewModel item, Action remove)
+    {
+        if (ShowNewDay())
+        {
+            return;
+        }
+
+        if (IsTimed(item))
+        {
+            ChangeTimer(engine => engine.Stop());
+        }
+
+        if (!IsTimed(item))
+        {
+            Try(remove);
+        }
+    }
 
     /// <summary>
     /// Changes an item on the list. If a new day started since the list was shown, the row that was used
@@ -182,6 +297,11 @@ public sealed class DayListViewModel : ObservableObject
     /// <summary>Makes a change, saves it and shows the result. Returns false when the rules refused it.</summary>
     private bool Try(Action change)
     {
+        if (!ReloadIfAhead())
+        {
+            return false;
+        }
+
         var accepted = true;
         try
         {
@@ -215,6 +335,82 @@ public sealed class DayListViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Asks the timer engine for a change, saves what it did and shows the result.
+    /// A call that changed nothing, as most ticks do, writes nothing and only redraws the timer bar.
+    /// </summary>
+    private void ChangeTimer(Func<TimerEngine, TimerUpdate> change)
+    {
+        if (!ReloadIfAhead())
+        {
+            ShowTimer();
+            return;
+        }
+
+        TimerUpdate update;
+        try
+        {
+            update = change(_engine);
+        }
+        catch (InvalidOperationException)
+        {
+            // The engine refuses to start a timer for an item that has left today's list, and then it changed nothing.
+            Refresh();
+            return;
+        }
+
+        if (update.Rows.Count == 0)
+        {
+            ShowTimer();
+            return;
+        }
+
+        SaveTimer(update);
+        Refresh();
+    }
+
+    private void SaveTimer(TimerUpdate update)
+    {
+        try
+        {
+            _store.Save(update);
+            SaveError = null;
+        }
+        catch (Exception e) when (IsSaveFailure(e) || e is InvalidOperationException)
+        {
+            // The database refuses with InvalidOperationException to change time that is already logged, which
+            // a second open copy of Roma can have done. Whatever the reason, the engine does not report these rows
+            // again, so the list and the timer are read again as they were saved.
+            _isAheadOfDatabase = true;
+            SaveError = $"Roma could not save the timer, so the list and the timer are shown as they were last saved. ({Reason(e)})";
+            ReloadIfAhead();
+        }
+    }
+
+    /// <summary>
+    /// After a timer save fails, the list and the timer here are ahead of the database. This reads them again,
+    /// and every change calls it first. Returns false while they cannot be read, and then nothing may change.
+    /// </summary>
+    private bool ReloadIfAhead()
+    {
+        if (_isAheadOfDatabase)
+        {
+            try
+            {
+                var store = _store.Reload();
+                _engine = new TimerEngine(store.Checklist, store.DeviceId, store.LoadTimer());
+                _store = store;
+                _isAheadOfDatabase = false;
+            }
+            catch (RomaDatabaseException e)
+            {
+                SaveError = $"Roma could not save the timer or read what is saved, so nothing can be changed for now. ({Reason(e)})";
+            }
+        }
+
+        return !_isAheadOfDatabase;
+    }
+
     private static bool IsSaveFailure(Exception e) => e is DbUpdateException or SqliteException or IOException;
 
     private static string Reason(Exception e) => (e.InnerException ?? e).Message;
@@ -232,7 +428,60 @@ public sealed class DayListViewModel : ObservableObject
         {
             Sections[i].Update(list.Sections[i], isFirst: i == 0, isLast: i == Sections.Count - 1, _store.IsCollapsed(Sections[i].Id));
         }
+
+        // A timer that was started on an earlier day can finish its item and so take it off today's list.
+        if (Picker is { } picker && !Sections.SelectMany(s => s.Items).Any(i => i.Kind == picker.ItemKind && i.Id == picker.ItemId))
+        {
+            Picker = null;
+        }
+
+        ShowTimer();
     }
+
+    /// <summary>Shows the engine's timer in the bar, on its item's row and in the open picker, and sets the next tick.</summary>
+    private void ShowTimer()
+    {
+        var run = _engine.Current;
+        if (run is null && _timedItem is var (kind, id))
+        {
+            TimerEnding?.Invoke(kind, id);
+        }
+
+        _timedItem = run is null ? null : (run.ItemKind, run.ItemId);
+        if (run is null)
+        {
+            Timer.Hide();
+        }
+        else
+        {
+            Timer.Show(TitleOf(run) ?? "An item that is no longer on the list", run, _engine.Phase!, _engine.TimeLeft);
+        }
+
+        foreach (var item in Sections.SelectMany(s => s.Items))
+        {
+            item.IsTimed = IsTimed(item);
+        }
+
+        if (Picker is { } picker)
+        {
+            picker.StopsText = run is null
+                ? null
+                : run.ItemKind == picker.ItemKind && run.ItemId == picker.ItemId
+                    ? "This item's timer is still going. Starting stops it, logs its focus time so far and starts again."
+                    : $"Starting stops the timer for \u201c{TitleOf(run) ?? "another item"}\u201d. Its focus time so far is logged and it stays unchecked.";
+        }
+
+        // Only a running timer counts down. A paused one stays as it is until Resume.
+        _secondTimer?.Change(
+            _isFollowingClock && run is { State: TimerRunState.Running } ? TimerText.UntilNextSecond(_engine.TimeLeft) : Timeout.InfiniteTimeSpan,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private bool IsTimed(ItemViewModel item) => _engine.Current is { } run && run.ItemKind == item.Kind && run.ItemId == item.Id;
+
+    private string? TitleOf(TimerRun run) => run.ItemKind == ItemKind.Routine
+        ? Checklist.RoutineItems.FirstOrDefault(i => i.Id == run.ItemId)?.Title
+        : Checklist.OneOffItems.FirstOrDefault(i => i.Id == run.ItemId)?.Title;
 
     private void OnDayTimer()
     {
@@ -240,6 +489,15 @@ public sealed class DayListViewModel : ObservableObject
         {
             ShowNewDay();
             _dayTimer.Change(NextDayCheck(), Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    // The tick holds no time of its own: the engine works out the time left from the stored end time.
+    private void OnSecond()
+    {
+        if (_secondTimer is not null)
+        {
+            ChangeTimer(engine => engine.Tick());
         }
     }
 

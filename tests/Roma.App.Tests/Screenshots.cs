@@ -1,7 +1,10 @@
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Xunit;
 
 namespace Roma.App.Tests;
 
@@ -24,6 +27,26 @@ internal static class Screenshots
         }
 
         return frame;
+    }
+
+    /// <summary>Draws the window, keeps the picture under <paramref name="name"/> and checks that <paramref name="text"/> was drawn in it.</summary>
+    public static void AssertDrawn(Screen screen, TextBlock text, string name)
+    {
+        var frame = Capture(screen, name);
+
+        Assert.Equal((int)screen.Window.ClientSize.Width, frame.PixelSize.Width);
+        // Text is drawn in its own colour on the colour behind it, with shades between at the edges of the letters.
+        var corner = text.TranslatePoint(default, screen.Window)!.Value;
+        var colours = new HashSet<int>();
+        for (var y = Math.Max(0, (int)corner.Y); y < Math.Min(frame.PixelSize.Height, (int)(corner.Y + text.Bounds.Height)); y++)
+        {
+            for (var x = Math.Max(0, (int)corner.X); x < Math.Min(frame.PixelSize.Width, (int)(corner.X + text.Bounds.Width)); x++)
+            {
+                colours.Add(ColourAt(frame, x, y));
+            }
+        }
+
+        Assert.True(colours.Count > 2, $"\"{text.Text}\" was not drawn.");
     }
 
     /// <summary>The colour of one pixel as 0xRRGGBB.</summary>

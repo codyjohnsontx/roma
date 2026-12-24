@@ -1,0 +1,129 @@
+using Microsoft.Data.Sqlite;
+using Roma.Core.Days;
+using Roma.Core.Timers;
+using Xunit;
+
+namespace Roma.Storage.Tests;
+
+/// <summary>A timer engine over the stored checklist: saving what it did, and finding the timer again after a restart.</summary>
+public class TimerStoreTests : TempDatabase
+{
+    private static readonly DateOnly Dec22 = new(2026, 12, 22);
+
+    [Fact]
+    public void A_timer_is_saved_with_what_it_changed_on_the_list_and_found_again_after_a_restart()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30), rememberSetup: true));
+        Clock.Advance(TimeSpan.FromMinutes(12));
+
+        var restarted = ChecklistStore.Load(Open());
+        var stored = restarted.LoadTimer();
+        Assert.Equal(TimerRunState.Running, stored!.State);
+        Assert.Equal(TimerSetup.Countdown(30), restarted.Checklist.RoutineItems.Single().TimerSetup);
+        var resumed = new TimerEngine(restarted.Checklist, restarted.DeviceId, stored);
+        Assert.Equal(TimeSpan.FromMinutes(18), resumed.TimeLeft);
+
+        Clock.Advance(TimeSpan.FromMinutes(18));
+        restarted.Save(resumed.Tick());
+
+        var finished = ChecklistStore.Load(Open());
+        Assert.Null(finished.LoadTimer());
+        Assert.True(finished.Checklist.GetToday().Sections.Single().Items.Single().IsDone);
+        using var context = Open().CreateContext();
+        Assert.Equal(1800, context.TimeEntries.Single().Seconds);
+        Assert.Equal(TimerRunState.Finished, context.TimerRuns.Single().State);
+    }
+
+    [Fact]
+    public void Only_a_running_or_paused_timer_is_found()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        Assert.Null(store.LoadTimer());
+
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        store.Save(engine.Pause());
+        Assert.Equal(TimerRunState.Paused, store.LoadTimer()!.State);
+
+        store.Save(engine.Stop());
+        Assert.Null(store.LoadTimer());
+
+        // The newest one, when a second timer was started after the first was stopped.
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(15)));
+        Assert.Equal(TimerSetup.Countdown(15), store.LoadTimer()!.Setup);
+    }
+
+    [Fact]
+    public void Saving_a_timer_also_saves_list_changes_that_were_waiting()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        store.Checklist.RenameSection(store.Checklist.Sections.Single().Id, "Evening");
+
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+
+        Assert.Equal("Evening", ChecklistStore.Load(Open()).Checklist.Sections.Single().Name);
+    }
+
+    [Fact]
+    public void Remembering_a_setup_writes_only_that_field_so_another_copys_check_is_kept()
+    {
+        var first = ChecklistStore.Load(Open());
+        var call = first.Checklist.AddOneOffItem(Dec22, first.Checklist.AddSection("Home").Id, "Call the bank").Id;
+        first.Save();
+        var second = ChecklistStore.Load(Open());
+        second.Checklist.SetDone(Dec22, ItemKind.OneOff, call, true);
+        second.Save();
+
+        var engine = new TimerEngine(first.Checklist, first.DeviceId);
+        first.Save(engine.Start(ItemKind.OneOff, call, TimerSetup.Countdown(20), rememberSetup: true));
+
+        var item = ChecklistStore.Load(Open()).Checklist.OneOffItems.Single();
+        Assert.Equal(TimerSetup.Countdown(20), item.TimerSetup);
+        Assert.Equal(Dec22, item.DoneOn);
+    }
+
+    [Fact]
+    public void A_timer_save_that_fails_writes_nothing_and_reloading_gives_what_is_saved()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(30));
+        Sql("ALTER TABLE TimeEntry RENAME TO Lost");
+
+        // The finish logs time, checks the item and ends the timer. None of it may be saved without the rest.
+        Assert.Throws<SqliteException>(() => store.Save(engine.Tick()));
+
+        Sql("ALTER TABLE Lost RENAME TO TimeEntry");
+        var reloaded = store.Reload();
+        Assert.False(reloaded.Checklist.GetToday().Sections.Single().Items.Single().IsDone);
+        Assert.Equal(TimerRunState.Running, reloaded.LoadTimer()!.State);
+
+        // A new engine from what is saved works the finish out again.
+        reloaded.Save(new TimerEngine(reloaded.Checklist, reloaded.DeviceId, reloaded.LoadTimer()).Tick());
+        var saved = ChecklistStore.Load(Open());
+        Assert.True(saved.Checklist.GetToday().Sections.Single().Items.Single().IsDone);
+        Assert.Null(saved.LoadTimer());
+    }
+
+    [Fact]
+    public void A_timer_that_cannot_be_read_is_reported_with_the_database_path()
+    {
+        var (store, _, _) = StoreWithItem();
+        Sql("ALTER TABLE TimerRun RENAME TO Lost");
+
+        var error = Assert.Throws<RomaDatabaseException>(() => store.LoadTimer());
+
+        Assert.Contains(DbPath, error.Message);
+    }
+
+    private (ChecklistStore Store, TimerEngine Engine, Guid Guitar) StoreWithItem()
+    {
+        var store = ChecklistStore.Load(Open());
+        var guitar = store.Checklist.AddRoutineItem(Dec22, store.Checklist.AddSection("Home").Id, "Guitar").Id;
+        store.Save();
+        return (store, new TimerEngine(store.Checklist, store.DeviceId), guitar);
+    }
+}
