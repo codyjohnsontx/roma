@@ -7,5 +7,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Roma.App.Tests/Roma.App.Tests.csproj" />
+    <Project Path="tests/Roma.Core.Tests/Roma.Core.Tests.csproj" />
   </Folder>
 </Solution>

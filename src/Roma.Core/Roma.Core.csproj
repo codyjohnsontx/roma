@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Platform-free code (day model, timer engine, sync) lands here in later PRs. -->
+  <!-- Platform-free code: the day model and rules. The timer engine and sync land here in later PRs. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>

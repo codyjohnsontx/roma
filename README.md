@@ -7,10 +7,11 @@ Today the app is only an empty window titled "Roma". Builds are not signed with 
 ## Project layout
 
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
-- `src/Roma.Core`: platform-free code. No Avalonia or operating system references.
+- `src/Roma.Core`: platform-free code, today the day model and rules in `Days/`. No Avalonia or operating system references.
 - `src/Roma.App`: screens shared by every platform.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
+- `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`).
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
