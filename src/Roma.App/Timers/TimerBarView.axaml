@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:timers="using:Roma.App.Timers"
+             x:Class="Roma.App.Timers.TimerBarView"
+             x:DataType="timers:TimerBarViewModel"
+             IsVisible="{Binding IsVisible}">
+  <!-- The bar floats over the window's own colour below the list, so it never covers a row. -->
+  <Border Classes="popup" MaxWidth="{DynamicResource RomaTimerBarWidth}" Margin="{DynamicResource RomaTimerBarMargin}"
+          Padding="{DynamicResource RomaTimerBarPadding}">
+    <!-- The title and the time left on top, the phase and the buttons under them. The title and the phase give way when the bar is narrow. -->
+    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource RomaGap}" RowSpacing="{DynamicResource RomaSmallGap}">
+      <TextBlock Name="TimerTitle" Text="{Binding Title}" FontWeight="{DynamicResource RomaStrongWeight}" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+      <!-- A screen reader reads the time and then what it is: "24:59, time left". -->
+      <TextBlock Grid.Column="1" Name="TimeLeft" Classes="time" Classes.paused="{Binding IsPaused}" Text="{Binding TimeText}"
+                 HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.HelpText="Time left" />
+      <TextBlock Grid.Row="1" Name="TimerPhase" Classes="muted" Text="{Binding PhaseText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                 AutomationProperties.LiveSetting="Polite" />
+      <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{DynamicResource RomaGap}">
+        <Button Name="PauseTimer" Click="OnPauseOrResume" Content="{Binding PauseText}"
+                MinWidth="{DynamicResource RomaPauseButtonWidth}" AutomationProperties.Name="{Binding PauseName}" />
+        <Button Name="StopTimer" Click="OnStop" Content="Stop" AutomationProperties.Name="Stop the timer" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

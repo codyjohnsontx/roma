@@ -1,0 +1,107 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:timers="using:Roma.App.Timers"
+             x:Class="Roma.App.Timers.TimerPickerView"
+             x:DataType="timers:TimerPickerViewModel">
+  <!-- Tab goes round inside the picker, so the keyboard cannot reach the list behind it. -->
+  <Border Classes="popup" MaxWidth="{DynamicResource RomaPickerWidth}" Margin="{DynamicResource RomaPickerMargin}"
+          Padding="{DynamicResource RomaPickerPadding}" VerticalAlignment="Center"
+          KeyboardNavigation.TabNavigation="Cycle" KeyDown="OnKey">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <TextBlock Name="PickerTitle" Classes="heading" Text="{Binding Title}" TextWrapping="Wrap"
+                 Margin="{DynamicResource RomaPickerTitleMargin}" AutomationProperties.HeadingLevel="2" />
+
+      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="{DynamicResource RomaGap}">
+
+          <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaSmallGap}">
+            <RadioButton GroupName="RomaTimerKind" IsChecked="{Binding IsCountdown}" Content="Countdown" />
+            <RadioButton GroupName="RomaTimerKind" IsChecked="{Binding IsRounds}" Content="Rounds" />
+          </StackPanel>
+
+          <!-- Countdown -->
+          <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding IsCountdown}">
+            <TextBlock Classes="muted small caption" Text="Length" />
+            <ItemsControl ItemsSource="{Binding CountdownPresets}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel ItemSpacing="{DynamicResource RomaSmallGap}" LineSpacing="{DynamicResource RomaSmallGap}" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="timers:TimerPresetViewModel">
+                  <RadioButton GroupName="RomaCountdownPreset" IsChecked="{Binding IsSelected}" Content="{Binding Text}"
+                               AutomationProperties.Name="{Binding Name}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaGap}">
+              <TextBlock Text="Custom" VerticalAlignment="Center" />
+              <TextBox Name="Minutes" Text="{Binding Minutes}" Width="{DynamicResource RomaNumberWidth}" MaxLength="4"
+                       AutomationProperties.Name="Custom minutes" />
+              <TextBlock Text="min" VerticalAlignment="Center" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Rounds -->
+          <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding IsRounds}">
+            <TextBlock Classes="muted small caption" Text="Focus / break" />
+            <ItemsControl ItemsSource="{Binding RoundsPresets}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel ItemSpacing="{DynamicResource RomaSmallGap}" LineSpacing="{DynamicResource RomaSmallGap}" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="timers:TimerPresetViewModel">
+                  <RadioButton GroupName="RomaRoundsPreset" IsChecked="{Binding IsSelected}" Content="{Binding Text}"
+                               AutomationProperties.Name="{Binding Name}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <WrapPanel ItemSpacing="{DynamicResource RomaSectionGap}" LineSpacing="{DynamicResource RomaGap}">
+              <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaGap}">
+                <TextBlock Text="Focus" VerticalAlignment="Center" />
+                <TextBox Name="FocusMinutes" Text="{Binding FocusMinutes}" Width="{DynamicResource RomaNumberWidth}" MaxLength="4"
+                         AutomationProperties.Name="Focus minutes" />
+                <TextBlock Text="min" VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaGap}">
+                <TextBlock Text="Break" VerticalAlignment="Center" />
+                <TextBox Name="BreakMinutes" Text="{Binding BreakMinutes}" Width="{DynamicResource RomaNumberWidth}" MaxLength="4"
+                         AutomationProperties.Name="Break minutes" />
+                <TextBlock Text="min" VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaGap}">
+                <TextBlock Text="Rounds" VerticalAlignment="Center" />
+                <TextBox Name="RoundCount" Text="{Binding Rounds}" Width="{DynamicResource RomaNumberWidth}" MaxLength="4"
+                         AutomationProperties.Name="Number of rounds" />
+              </StackPanel>
+            </WrapPanel>
+          </StackPanel>
+
+          <TextBlock Name="PickerProblem" Classes="error" Text="{Binding Problem}" TextWrapping="Wrap"
+                     IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}"
+                     AutomationProperties.LiveSetting="Assertive" />
+
+          <CheckBox Name="Remember" IsChecked="{Binding Remember}" Margin="{DynamicResource RomaPickerCheckMargin}"
+                    AutomationProperties.Name="{Binding RememberText}">
+            <TextBlock Text="{Binding RememberText}" TextWrapping="Wrap" />
+          </CheckBox>
+
+          <TextBlock Name="PickerStops" Classes="muted" Text="{Binding StopsText}" TextWrapping="Wrap"
+                     IsVisible="{Binding StopsText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Outside the scrolling part, so Start and Cancel show however small the window is. -->
+      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource RomaGap}"
+                  Margin="{DynamicResource RomaPickerButtonsMargin}">
+        <Button Name="CancelTimer" Click="OnCancel" Content="Cancel" AutomationProperties.Name="Cancel the timer" />
+        <Button Name="StartTimer" Classes="primary" Click="OnStart" Content="Start" IsEnabled="{Binding CanStart}"
+                AutomationProperties.Name="{Binding StartName}" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

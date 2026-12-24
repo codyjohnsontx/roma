@@ -197,6 +197,8 @@ public sealed class RomaDbContext : DbContext
         {
             entry.State = EntityState.Unchanged;
             entry.Property(SyncColumns.IsDeleted).CurrentValue = true;
+            // The state change forgets which fields were edited before the row was removed.
+            entry.DetectChanges();
         }
 
         var changed = entry.Properties
@@ -212,7 +214,8 @@ public sealed class RomaDbContext : DbContext
         var times = added ? [] : new Dictionary<string, DateTime>((Dictionary<string, DateTime>)clock.CurrentValue!);
         foreach (var field in changed)
         {
-            times[field] = now;
+            // Always later than the stored time, so each save changes the clock that a stale save is checked against.
+            times[field] = times.TryGetValue(field, out var last) && last >= now ? last.AddTicks(1) : now;
         }
 
         clock.CurrentValue = times;

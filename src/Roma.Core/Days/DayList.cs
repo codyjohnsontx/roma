@@ -1,6 +1,6 @@
 namespace Roma.Core.Days;
 
-/// <summary>What one day's list shows. Every day except today is read-only.</summary>
+/// <summary>What one day's list shows. See <see cref="Checklist"/> for which days can change.</summary>
 public sealed record DayList(DateOnly Day, bool IsReadOnly, IReadOnlyList<DaySection> Sections)
 {
     public int DoneCount => Sections.Sum(s => s.DoneCount);

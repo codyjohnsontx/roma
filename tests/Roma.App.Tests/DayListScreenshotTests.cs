@@ -85,25 +85,8 @@ public sealed class DayListScreenshotTests : ScreenTest
         return screen;
     }
 
-    private static void AssertDrawn(Screen screen, string name)
-    {
-        var frame = Screenshots.Capture(screen, name);
-
-        Assert.Equal((int)screen.Window.ClientSize.Width, frame.PixelSize.Width);
-        // The date is drawn in the ink colour on the window colour, with shades between at the edges of the letters.
-        var title = screen.Shown<TextBlock>().Single(t => t.Name == "Date");
-        var corner = title.TranslatePoint(default, screen.Window)!.Value;
-        var colours = new HashSet<int>();
-        for (var y = 0; y < (int)title.Bounds.Height; y++)
-        {
-            for (var x = 0; x < (int)title.Bounds.Width; x++)
-            {
-                colours.Add(Screenshots.ColourAt(frame, (int)corner.X + x, (int)corner.Y + y));
-            }
-        }
-
-        Assert.True(colours.Count > 2, "The date was not drawn.");
-    }
+    private static void AssertDrawn(Screen screen, string name) =>
+        Screenshots.AssertDrawn(screen, screen.Shown<TextBlock>().Single(t => t.Name == "Date"), name);
 
     private void SeedFullDay()
     {

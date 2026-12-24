@@ -41,9 +41,11 @@ public sealed class DayListKeyboardTests : ScreenTest
         screen.Press(PhysicalKey.Enter);
         Assert.Equal(["[ ] Inbox to zero | every day", "[ ] Reply to Sam"], screen.Items("Work"));
 
-        // Up to the last row: its Delete button, then its check box. Space checks it.
+        // Up to the last row: its Delete button, its title, which opens the timer, then its check box. Space checks it.
         screen.Press(PhysicalKey.Tab, Shift);
         Assert.Equal("Delete Reply to Sam", screen.FocusedName);
+        screen.Press(PhysicalKey.Tab, Shift);
+        Assert.Equal("Timer for Reply to Sam", screen.FocusedName);
         screen.Press(PhysicalKey.Tab, Shift);
         Assert.Equal("Reply to Sam", screen.FocusedName);
         screen.Press(PhysicalKey.Space);

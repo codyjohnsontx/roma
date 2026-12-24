@@ -26,6 +26,13 @@
       <SolidColorBrush x:Key="RomaAccentBrush" Color="{StaticResource RomaAccentColor}" />
       <SolidColorBrush x:Key="RomaDoneBrush" Color="#3F8F4F" />
       <SolidColorBrush x:Key="RomaOnDoneBrush" Color="#FFFFFF" />
+      <!-- The main button of a pop-up, and a chosen option -->
+      <SolidColorBrush x:Key="RomaOnAccentBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="RomaAccentHoverBrush" Color="#B02F19" />
+      <SolidColorBrush x:Key="RomaChosenBrush" Color="#FBE9E4" />
+      <!-- Pop-ups: what dims the list behind the timer picker, and the shadow under a pop-up -->
+      <SolidColorBrush x:Key="RomaScrimBrush" Color="#661E140F" />
+      <BoxShadows x:Key="RomaPopupShadow">0 8 28 0 #33000000</BoxShadows>
       <!-- Tags -->
       <SolidColorBrush x:Key="RomaEveryDayTagBrush" Color="#E4F3E6" />
       <SolidColorBrush x:Key="RomaEveryDayTagTextBrush" Color="#2A6B38" />
@@ -64,6 +71,11 @@
       <SolidColorBrush x:Key="RomaAccentBrush" Color="{StaticResource RomaAccentColor}" />
       <SolidColorBrush x:Key="RomaDoneBrush" Color="#5FB870" />
       <SolidColorBrush x:Key="RomaOnDoneBrush" Color="#1C1917" />
+      <SolidColorBrush x:Key="RomaOnAccentBrush" Color="#1C1917" />
+      <SolidColorBrush x:Key="RomaAccentHoverBrush" Color="#F58D78" />
+      <SolidColorBrush x:Key="RomaChosenBrush" Color="#4A2A22" />
+      <SolidColorBrush x:Key="RomaScrimBrush" Color="#99000000" />
+      <BoxShadows x:Key="RomaPopupShadow">0 8 28 0 #80000000</BoxShadows>
       <SolidColorBrush x:Key="RomaEveryDayTagBrush" Color="#22382A" />
       <SolidColorBrush x:Key="RomaEveryDayTagTextBrush" Color="#8FD19B" />
       <SolidColorBrush x:Key="RomaCarriedTagBrush" Color="#3D2F14" />
@@ -91,6 +103,8 @@
   <x:Double x:Key="RomaTitleFontSize">22</x:Double>
   <x:Double x:Key="RomaBodyFontSize">14</x:Double>
   <x:Double x:Key="RomaTagFontSize">12</x:Double>
+  <x:Double x:Key="RomaHeadingFontSize">17</x:Double>
+  <x:Double x:Key="RomaTimeFontSize">24</x:Double>
   <FontWeight x:Key="RomaStrongWeight">SemiBold</FontWeight>
 
   <!-- Spacing -->
@@ -105,12 +119,34 @@
   <x:Double x:Key="RomaSmallGap">4</x:Double>
   <Thickness x:Key="RomaButtonPadding">10,4</Thickness>
   <Thickness x:Key="RomaIconButtonPadding">6</Thickness>
+  <!-- An item's title is a button with its own padding. Together with the row's margin it keeps the row as high as plain text would. -->
+  <Thickness x:Key="RomaTextButtonPadding">4,3</Thickness>
+  <Thickness x:Key="RomaTextButtonMargin">-4,0,0,0</Thickness>
+  <Thickness x:Key="RomaRowTextMargin">0,2</Thickness>
+  <Thickness x:Key="RomaChoicePadding">10,4</Thickness>
   <Thickness x:Key="RomaTagPadding">6,1</Thickness>
   <x:Double x:Key="RomaControlHeight">30</x:Double>
   <x:Double x:Key="RomaCheckSize">20</x:Double>
+  <x:Double x:Key="RomaRunningDotSize">8</x:Double>
+
+  <!-- Timer picker and timer bar -->
+  <x:Double x:Key="RomaPickerWidth">420</x:Double>
+  <Thickness x:Key="RomaPickerMargin">12</Thickness>
+  <Thickness x:Key="RomaPickerPadding">18,16</Thickness>
+  <Thickness x:Key="RomaPickerTitleMargin">0,0,0,12</Thickness>
+  <Thickness x:Key="RomaPickerButtonsMargin">0,14,0,0</Thickness>
+  <!-- Lines the box of the Remember check box up with the left edge of the rows above it. -->
+  <Thickness x:Key="RomaPickerCheckMargin">-4,0,0,0</Thickness>
+  <Thickness x:Key="RomaCaptionMargin">0,4,0,-4</Thickness>
+  <x:Double x:Key="RomaNumberWidth">64</x:Double>
+  <x:Double x:Key="RomaTimerBarWidth">400</x:Double>
+  <Thickness x:Key="RomaTimerBarMargin">12,4,12,12</Thickness>
+  <Thickness x:Key="RomaTimerBarPadding">14,8,12,10</Thickness>
+  <x:Double x:Key="RomaPauseButtonWidth">76</x:Double>
 
   <!-- Corners and line weights -->
   <CornerRadius x:Key="RomaSectionRadius">10</CornerRadius>
+  <CornerRadius x:Key="RomaPopupRadius">12</CornerRadius>
   <CornerRadius x:Key="RomaControlRadius">7</CornerRadius>
   <CornerRadius x:Key="RomaTagRadius">4</CornerRadius>
   <CornerRadius x:Key="RomaBoxCheckRadius">5</CornerRadius>

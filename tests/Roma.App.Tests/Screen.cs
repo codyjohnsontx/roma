@@ -23,6 +23,37 @@ internal sealed class Screen(Window window)
     public string Progress => Named<TextBlock>("Progress").Text!;
     public string? SaveError => Shown<TextBlock>().SingleOrDefault(t => t.Name == "SaveError")?.Text;
 
+    /// <summary>The timer bar as shown: "Stretch | Countdown | 24:59", or null when there is no bar.</summary>
+    public string? TimerBar
+    {
+        get
+        {
+            Settle();
+            string[] parts = ["TimerTitle", "TimerPhase", "TimeLeft"];
+            var shown = parts.Select(name => Shown<TextBlock>().SingleOrDefault(t => t.Name == name)?.Text).ToList();
+            return shown[0] is null ? null : string.Join(" | ", shown);
+        }
+    }
+
+    /// <summary>The title of the open timer picker, or null when it is closed.</summary>
+    public string? PickerTitle => ShownText("PickerTitle");
+
+    /// <summary>What the picker says is wrong with a typed length, or null.</summary>
+    public string? PickerProblem => ShownText("PickerProblem");
+
+    /// <summary>What the picker says about the timer that Start would stop, or null.</summary>
+    public string? PickerStops => ShownText("PickerStops");
+
+    /// <summary>The presets and the Countdown or Rounds switch that show as chosen in the picker, by their screen reader names.</summary>
+    public IReadOnlyList<string> Chosen
+    {
+        get
+        {
+            Settle();
+            return [.. Shown<RadioButton>().Where(r => r.IsChecked == true).Select(SpokenName)];
+        }
+    }
+
     /// <summary>The section headers from top to bottom, as shown: "Work 1/3".</summary>
     public IReadOnlyList<string> Sections => [.. SectionBoxes().Select(Header)];
 
@@ -98,6 +129,15 @@ internal sealed class Screen(Window window)
         Type(text);
     }
 
+    /// <summary>Clicks into a text box and types over what it holds.</summary>
+    public void Replace(string textBoxName, string text)
+    {
+        var box = TextBox(textBoxName);
+        Click(box);
+        box.SelectAll();
+        Type(text);
+    }
+
     /// <summary>Types into whatever has the keyboard focus.</summary>
     public void Type(string text)
     {
@@ -123,6 +163,12 @@ internal sealed class Screen(Window window)
     public IEnumerable<T> Shown<T>(Visual? within = null)
         where T : Control =>
         (within ?? Window).GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
+
+    private string? ShownText(string name)
+    {
+        Settle();
+        return Shown<TextBlock>().SingleOrDefault(t => t.Name == name)?.Text;
+    }
 
     private T Named<T>(string name)
         where T : Control
