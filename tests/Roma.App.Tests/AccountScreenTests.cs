@@ -76,6 +76,7 @@ public sealed class AccountScreenTests : ScreenTest
         var screen = await SignedIn();
 
         screen.Click(SignedInMenu);
+        Assert.False(screen.HasFocusOutline);
         Assert.Contains(FakeServer.Person, screen.Texts);
         Assert.False(screen.Has<Button>(SignInButton));
 
@@ -99,6 +100,7 @@ public sealed class AccountScreenTests : ScreenTest
         Assert.Equal(SignedOutMenu, screen.FocusedName);
         screen.Press(PhysicalKey.Enter);
         Assert.Equal(SignInButton, screen.FocusedName);
+        Assert.True(screen.HasFocusOutline);
         screen.Press(PhysicalKey.Escape);
         Assert.False(screen.Has<Button>(SignInButton));
         Assert.Equal(SignedOutMenu, screen.FocusedName);
@@ -239,6 +241,101 @@ public sealed class AccountScreenTests : ScreenTest
         screen.Settle();
         Assert.True(_account.HasNotice);
         AssertFits(screen);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(600, 720)]
+    [InlineData(360, 400)]
+    public async Task The_menu_the_past_days_and_a_running_timer_work_together_with_the_keyboard_alone(int width, int height)
+    {
+        var screen = await SignedInWithATimer(width, height);
+        screen.Press(PhysicalKey.Tab);
+        while (screen.FocusedName != "Past days")
+        {
+            screen.Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+        }
+
+        // The timer goes on counting while the menu is open, and the menu stays open.
+        screen.Press(PhysicalKey.Tab);
+        Assert.Equal(SignedInMenu, screen.FocusedName);
+        screen.Press(PhysicalKey.Enter);
+        Assert.Equal("Sign out", screen.FocusedName);
+        Assert.True(screen.HasFocusOutline);
+        Pass(screen, TimeSpan.FromMinutes(1));
+        Assert.Equal("Inbox to zero | Countdown | 14:00", screen.TimerBar);
+        Assert.Equal("Sign out", screen.FocusedName);
+        AssertFits(screen);
+        Screenshots.Capture(screen, $"account-with-timer-{width}x{height}");
+
+        // The past days have no account button. The bar stays, and closing them goes back to the header.
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal(SignedInMenu, screen.FocusedName);
+        screen.Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+        screen.Press(PhysicalKey.Enter);
+        Assert.False(screen.Has<Button>(SignedInMenu));
+        Assert.Equal("Inbox to zero | Countdown | 14:00", screen.TimerBar);
+        AssertFits(screen);
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal("Past days", screen.FocusedName);
+
+        // A timer that finishes under the open menu takes its bar away and leaves the menu and the focus alone.
+        screen.Press(PhysicalKey.Tab);
+        screen.Press(PhysicalKey.Enter);
+        Pass(screen, TimeSpan.FromMinutes(14));
+        Assert.Null(screen.TimerBar);
+        Assert.Equal("Sign out", screen.FocusedName);
+        screen.Press(PhysicalKey.Enter);
+        await Until(screen, () => _account!.IsSignedOut);
+        Assert.Equal(SignedOutMenu, screen.FocusedName);
+        Assert.Equal(["[x] Inbox to zero | every day | 15 min"], screen.Items("Work"));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sign_in_that_ends_while_a_timer_runs_leaves_the_timer_running(bool onPastDays)
+    {
+        var screen = await SignedInWithATimer(360, 400);
+        _server.Answers["/connect/token"] = (HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""");
+        screen.Click(onPastDays ? "Past days" : SignedInMenu);
+        if (onPastDays)
+        {
+            screen.Find<Button>("Pause the timer").Focus(NavigationMethod.Tab);
+        }
+
+        Pass(screen, TimeSpan.FromMinutes(1));
+        Assert.Null(await _account!.GetAccessToken());
+        screen.Settle();
+
+        // The open menu closes and gives the focus back to its button. In the timer bar the focus stays where it was.
+        Assert.True(_account.HasNotice);
+        Assert.False(screen.Has<Button>("Sign out"));
+        Assert.Equal("Inbox to zero | Countdown | 14:00", screen.TimerBar);
+        Assert.Equal(onPastDays ? "Pause the timer" : SignedOutMenu, screen.FocusedName);
+        if (onPastDays)
+        {
+            // The message waits in today's list.
+            Assert.DoesNotContain(screen.Texts, t => t.StartsWith("Your sign-in has ended.", StringComparison.Ordinal));
+            screen.Click("Back to today");
+        }
+
+        Assert.Contains(screen.Texts, t => t.StartsWith("Your sign-in has ended.", StringComparison.Ordinal));
+        AssertFits(screen);
+        screen.Click("Stop the timer");
+        Assert.Null(screen.TimerBar);
+        Assert.Equal(["Inbox to zero: 60"], SavedTime());
+    }
+
+    /// <summary>Signed in for an hour, so the next access token needs a refresh, with a 15 minute timer just started.</summary>
+    private async Task<Screen> SignedInWithATimer(int width, int height)
+    {
+        Seed(list => list.AddRoutineItem(Dec22, list.AddSection("Work").Id, "Inbox to zero", TimerSetup.Countdown(15)));
+        var screen = await SignedIn(width, height);
+        Pass(screen, TimeSpan.FromHours(1));
+        screen.Click("Timer for Inbox to zero");
+        screen.Click("Start the timer for Inbox to zero");
+        Assert.Equal("Inbox to zero | Countdown | 15:00", screen.TimerBar);
+        return screen;
     }
 
     [AvaloniaTheory]

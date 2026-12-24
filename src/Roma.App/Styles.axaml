@@ -12,9 +12,6 @@
   <Style Selector="TextBlock.muted">
     <Setter Property="Foreground" Value="{DynamicResource RomaMutedBrush}" />
   </Style>
-  <Style Selector="TextBlock.small">
-    <Setter Property="FontSize" Value="{DynamicResource RomaSmallFontSize}" />
-  </Style>
   <Style Selector="TextBlock.error">
     <Setter Property="Foreground" Value="{DynamicResource RomaErrorBrush}" />
   </Style>
