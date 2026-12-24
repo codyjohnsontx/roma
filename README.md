@@ -10,7 +10,7 @@ Clicking an item's title opens the timer picker: a countdown or focus rounds wit
 
 The app can also sign in to a Roma server with Google and [sync the list](#sync-between-computers) between computers, but that part is off until a build is given a [server address](#sign-in).
 
-Running with the window closed, the tray, the menu bar and alerts are not built yet. Neither is anything that shows another computer's running timer. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
+Running with the window closed, the tray, the menu bar and alerts are not built yet. A timer that runs on another of your computers shows in the window only, because there is no tray or menu bar to show it in. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
 
 ## Project layout
 
@@ -93,7 +93,9 @@ While somebody is signed in, the app keeps the list the same on all of their com
 - **Changes from another computer** appear without closing an open timer picker, moving the keyboard focus or losing typed text. If the item of an open picker is gone, the picker says so.
 - **First sign-in.** The list on the computer and the one on the server are joined. Two sections with the same name stay two sections.
 - **Another account.** A list belongs to the first account it was synced with. When somebody else signs in on that computer, nothing is synced and nothing is mixed. The day list asks whether to sign out or to add this computer's list to the account that is signed in now.
-- **Timers.** Another computer's timer is stored but not shown yet, and this computer never finishes it or logs time for it. When timers were started on two computers, the first to reach the server goes on. The other one is stopped, its time is logged, and the day list says why.
+- **A timer on another computer** shows in the timer bar, also while the past days are open, with "On another computer" in the place of Pause and Stop. It can be paused and stopped only on the computer that started it. The time left is worked out from what that computer last synced and from this computer's clock, so it counts down and moves from phase to phase without a sync, and it goes away when its last phase must have ended. A paused one shows as paused. This computer never finishes that timer, checks its item off, logs time for it or alerts for it. When this computer has a timer of its own, running or paused, the bar shows that one instead.
+- **Limits of that.** What happens on the other computer (a start, a pause, a stop) shows here at the next sync, which can be 5 minutes later. If the two clocks differ, the time left is off by as much, but never more than the phase is long. A timer that was left paused on another computer shows until that computer resumes or stops it, also when that computer is no longer in use. Nothing of this shows while nobody is signed in.
+- **Two timers.** One timer runs per account. A timer can still be started here while one runs on another computer, and the picker says what follows: the first of the two to reach the server goes on. The other one is stopped, its time is logged, and the day list says why.
 
 What the app does for each answer of the server is in the [table below](#sync). Reasons go to the .NET trace log, never with the text of an item.
 

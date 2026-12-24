@@ -166,6 +166,18 @@ internal sealed class Computer : IDisposable
         Assert.NotNull(Screen.TimerBar);
     }
 
+    /// <summary>Starts a timer of focus rounds with breaks.</summary>
+    public void StartRounds(string title, int focusMinutes, int breakMinutes, int rounds)
+    {
+        Screen.Click($"Timer for {title}");
+        Screen.Click("Rounds");
+        Screen.Replace("Focus minutes", focusMinutes.ToString(CultureInfo.InvariantCulture));
+        Screen.Replace("Break minutes", breakMinutes.ToString(CultureInfo.InvariantCulture));
+        Screen.Replace("Number of rounds", rounds.ToString(CultureInfo.InvariantCulture));
+        Screen.Click($"Start the timer for {title}");
+        Assert.NotNull(Screen.TimerBar);
+    }
+
     /// <summary>Every row in the database file as the server would see it, by id, with each field's value, time and device.</summary>
     public SortedDictionary<Guid, string> Rows()
     {

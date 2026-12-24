@@ -36,11 +36,13 @@ public abstract class SyncTest : PostgresDatabase
         return copy;
     }
 
-    /// <summary>Two computers of the same person, signed in and synced, with a section "Work".</summary>
+    /// <summary>Two computers of the same person, signed in and synced, with a section "Work". Their clocks show the same time.</summary>
     internal async Task<(Computer Mac, Computer Windows)> TwoComputers()
     {
         var mac = NewComputer();
         var windows = NewComputer();
+        // Each clock started at the real time, a moment apart. A timer that one of them shows for the other needs them to agree.
+        windows.Clock.Now = mac.Clock.Now;
         mac.AddSection("Work");
         await mac.SignIn();
         await windows.SignIn();

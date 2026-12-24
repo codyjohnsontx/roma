@@ -23,15 +23,18 @@ internal sealed class Screen(Window window)
     public string Progress => Named<TextBlock>("Progress").Text!;
     public string? SaveError => Shown<TextBlock>().SingleOrDefault(t => t.Name == "SaveError")?.Text;
 
-    /// <summary>The timer bar as shown: "Stretch | Countdown | 24:59", or null when there is no bar.</summary>
+    /// <summary>
+    /// The timer bar as shown: "Stretch | Countdown | 24:59", or null when there is no bar.
+    /// A timer that another computer runs ends with what the bar says about that: "Stretch | Countdown | 24:59 | On another computer".
+    /// </summary>
     public string? TimerBar
     {
         get
         {
             Settle();
-            string[] parts = ["TimerTitle", "TimerPhase", "TimeLeft"];
+            string[] parts = ["TimerTitle", "TimerPhase", "TimeLeft", "TimerElsewhere"];
             var shown = parts.Select(name => Shown<TextBlock>().SingleOrDefault(t => t.Name == name)?.Text).ToList();
-            return shown[0] is null ? null : string.Join(" | ", shown);
+            return shown[0] is null ? null : string.Join(" | ", shown.Take(3).Concat(shown.Skip(3).OfType<string>()));
         }
     }
 

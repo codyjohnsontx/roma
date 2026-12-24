@@ -17,6 +17,7 @@
     <Compile Include="..\Roma.Core.Tests\TestClock.cs" Link="Shared\TestClock.cs" />
     <Compile Include="..\Roma.App.Tests\TestAppBuilder.cs" Link="Shared\TestAppBuilder.cs" />
     <Compile Include="..\Roma.App.Tests\Screen.cs" Link="Shared\Screen.cs" />
+    <Compile Include="..\Roma.App.Tests\Screenshots.cs" Link="Shared\Screenshots.cs" />
     <Compile Include="..\Roma.App.Tests\FakeTokenStore.cs" Link="Shared\FakeTokenStore.cs" />
     <Compile Include="..\Roma.App.Tests\TempFolder.cs" Link="Shared\TempFolder.cs" />
     <Compile Include="..\Roma.Server.Tests\TestServer.cs" Link="Shared\TestServer.cs" />

@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Roma.Core.Days;
+using Roma.Core.Sync;
 using Roma.Core.Timers;
 using Xunit;
 
@@ -134,6 +135,58 @@ public class TimerStoreTests : TempDatabase
         var error = Assert.Throws<RomaDatabaseException>(() => store.LoadTimer());
 
         Assert.Contains(DbPath, error.Message);
+    }
+
+    [Fact]
+    public void The_timers_of_other_computers_are_found_apart_from_this_ones()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        Assert.Empty(store.LoadOtherTimers());
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+        var running = Elsewhere(TimerRunState.Running);
+        var paused = Elsewhere(TimerRunState.Paused);
+        store.Sync.Claim("1", null);
+
+        store.Sync.ApplyPull("1", 0, new([.. new[] { running, paused, Elsewhere(TimerRunState.Stopped), Elsewhere(TimerRunState.Finished) }.Select(Pulled)], 4, HasMore: false));
+
+        Assert.Equal([running, paused], store.LoadOtherTimers().OrderBy(r => r.State));
+        // This computer still goes on with its own timer only.
+        Assert.Equal(store.DeviceId, store.LoadTimer()!.DeviceId);
+        Assert.Equal(guitar, store.LoadTimer()!.ItemId);
+    }
+
+    [Fact]
+    public void Other_computers_timers_that_cannot_be_read_say_which_file()
+    {
+        var (store, _, _) = StoreWithItem();
+        Sql("ALTER TABLE TimerRun RENAME TO Lost");
+
+        var error = Assert.Throws<RomaDatabaseException>(() => store.LoadOtherTimers());
+
+        Assert.Contains(DbPath, error.Message);
+    }
+
+    private TimerRun Elsewhere(TimerRunState state) => new()
+    {
+        Id = Guid.NewGuid(),
+        // Its item is not on this computer.
+        ItemId = Guid.NewGuid(),
+        ItemKind = ItemKind.OneOff,
+        DeviceId = Guid.NewGuid(),
+        Setup = TimerSetup.FocusRounds(25, 5),
+        StartedAtUtc = UtcNow,
+        PhaseIndex = 0,
+        PhaseEndsAtUtc = UtcNow.AddMinutes(25),
+        PausedAtUtc = state == TimerRunState.Paused ? UtcNow.AddMinutes(5) : null,
+        State = state,
+    };
+
+    private RowMessage Pulled(TimerRun run, int index)
+    {
+        var fields = SyncTable.All[nameof(TimerRun)].Fields.Keys
+            .Where(f => f != SyncTable.IsDeleted && (f != nameof(TimerRun.PausedAtUtc) || run.PausedAtUtc is not null))
+            .ToDictionary(f => f, _ => UtcNow);
+        return RowMessage.From(SyncRow.From(run, run.Id, false, fields, fields.ToDictionary(f => f.Key, _ => run.DeviceId))) with { ServerVersion = index + 1 };
     }
 
     private (ChecklistStore Store, TimerEngine Engine, Guid Guitar) StoreWithItem()

@@ -57,6 +57,27 @@ public sealed class ChecklistStore
         }
     }
 
+    /// <summary>
+    /// The timers that other computers were running or had paused when they were last synced. They are only for
+    /// showing with <see cref="TimerReading"/>: this computer never runs or saves another one's timer.
+    /// </summary>
+    /// <exception cref="RomaDatabaseException">The stored timers cannot be read.</exception>
+    public IReadOnlyList<TimerRun> LoadOtherTimers()
+    {
+        try
+        {
+            using var context = _database.CreateContext();
+            var deviceId = DeviceId;
+            return context.TimerRuns.AsNoTracking()
+                .Where(r => r.DeviceId != deviceId && (r.State == TimerRunState.Running || r.State == TimerRunState.Paused))
+                .ToList();
+        }
+        catch (Exception e) when (e is not RomaDatabaseException)
+        {
+            throw new RomaDatabaseException(_database.FilePath, e.Message, e);
+        }
+    }
+
     /// <exception cref="RomaDatabaseException">The stored rows cannot be read.</exception>
     public static ChecklistStore Load(RomaDatabase database)
     {
