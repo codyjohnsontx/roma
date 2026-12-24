@@ -82,6 +82,42 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
     }
 
     [AvaloniaFact]
+    public void The_focus_outline_shows_when_the_keyboard_is_used_and_not_after_a_mouse_click()
+    {
+        SeedNineDays();
+        var screen = Start();
+
+        // With the mouse the focus still moves to where the keyboard would go on from, but it is not outlined.
+        screen.Click("Past days");
+        Assert.Equal("Monday, December 21, 2 of 4 done, 1 hour 50 minutes logged", screen.FocusedName);
+        Assert.False(HasFocusOutline(screen));
+        screen.OpenPastDay("Sunday, December 20");
+        Assert.Equal("Back to past days", screen.FocusedName);
+        Assert.False(HasFocusOutline(screen));
+        screen.Click("Previous day");
+        Assert.False(HasFocusOutline(screen));
+        screen.Click("Back to past days");
+        Assert.Equal("Saturday, December 19, 0 of 3 done", screen.FocusedName);
+        Assert.False(HasFocusOutline(screen));
+        screen.Click("Back to today");
+        Assert.Equal("Past days", screen.FocusedName);
+        Assert.False(HasFocusOutline(screen));
+
+        // With the keyboard every one of those steps is outlined.
+        screen.Press(PhysicalKey.Enter);
+        Assert.Equal("Monday, December 21, 2 of 4 done, 1 hour 50 minutes logged", screen.FocusedName);
+        Assert.True(HasFocusOutline(screen));
+        screen.Press(PhysicalKey.Enter);
+        Assert.Equal("Back to past days", screen.FocusedName);
+        Assert.True(HasFocusOutline(screen));
+        screen.Press(PhysicalKey.Escape);
+        Assert.True(HasFocusOutline(screen));
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal("Past days", screen.FocusedName);
+        Assert.True(HasFocusOutline(screen));
+    }
+
+    [AvaloniaFact]
     public void Every_control_of_the_past_days_has_a_name_for_screen_readers_and_no_two_share_one()
     {
         SeedNineDays();
@@ -152,6 +188,8 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
         var streak = screen.Shown<TextBlock>().First(t => t.Name == "Streak");
         Assert.Equal("5 of 7 days, 2h 30m", streak.Text);
         Assert.Equal("done 5 of the last 7 days, 2 hours 30 minutes this week", Screen.SpokenName(streak));
+        // With no focus time this week neither says anything about time.
+        Assert.Equal("every day, done 1 of the last 7 days", AutomationProperties.GetHelpText(screen.CheckBox("Stretch")));
     }
 
     [AvaloniaFact]
@@ -256,6 +294,9 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
         screen.OpenPastDay("Monday, December 21");
         AssertColours(screen, windowColour, sectionColour);
     }
+
+    // The outline is drawn for a control that got the focus from the keyboard.
+    private static bool HasFocusOutline(Screen screen) => screen.Focused!.Classes.Contains(":focus-visible");
 
     private static void AssertColours(Screen screen, int windowColour, int sectionColour)
     {

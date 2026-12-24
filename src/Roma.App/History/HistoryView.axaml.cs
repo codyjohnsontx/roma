@@ -28,7 +28,7 @@ public partial class HistoryView : UserControl
         {
             if (DataContext is HistoryViewModel && FocusOn<Button>(b => b.Name == "Day") is null)
             {
-                BackToToday.Focus(NavigationMethod.Directional);
+                BackToToday.Focus(MainView.FocusMethod(this));
             }
         });
     }
@@ -117,7 +117,7 @@ public partial class HistoryView : UserControl
         var to = days.IndexOf(from) + step;
         if (to >= 0 && to < days.Count)
         {
-            days[to].Focus(NavigationMethod.Directional);
+            days[to].Focus(MainView.FocusMethod(this));
         }
     }
 
@@ -127,7 +127,7 @@ public partial class HistoryView : UserControl
         var day = History.Day?.Day;
         History.BackToDays();
         UpdateLayout();
-        DayButtons().FirstOrDefault(b => ((PastDayRow)b.DataContext!).Day == day)?.Focus(NavigationMethod.Directional);
+        DayButtons().FirstOrDefault(b => ((PastDayRow)b.DataContext!).Day == day)?.Focus(MainView.FocusMethod(this));
     }
 
     /// <summary>Shows the day before or after. The focus stays on the button used while there is a further day that way.</summary>
@@ -148,7 +148,7 @@ public partial class HistoryView : UserControl
         // Rows that were just made get their controls in the layout pass.
         UpdateLayout();
         var control = this.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.IsEffectivelyVisible && which(c));
-        control?.Focus(NavigationMethod.Directional);
+        control?.Focus(MainView.FocusMethod(this));
         return control;
     }
 }

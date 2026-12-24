@@ -19,13 +19,22 @@ public sealed record RoutineStreak(int DaysDone, int WeekSeconds)
     /// <summary>The number of days the streak looks at.</summary>
     public const int Days = 7;
 
-    /// <summary>The text shown on a routine item, such as "5 of 7 days, 2h 30m".</summary>
-    public string Describe() =>
-        string.Create(CultureInfo.InvariantCulture, $"{DaysDone} of {Days} days, {FocusTime.Describe(WeekSeconds)}");
+    /// <summary>
+    /// The text shown on a routine item, such as "5 of 7 days, 2h 30m".
+    /// The time is left out when none was logged this week: "5 of 7 days".
+    /// </summary>
+    public string Describe()
+    {
+        var days = string.Create(CultureInfo.InvariantCulture, $"{DaysDone} of {Days} days");
+        return WeekSeconds > 0 ? $"{days}, {FocusTime.Describe(WeekSeconds)}" : days;
+    }
 
     /// <summary>The same in full words for screen readers.</summary>
-    public string Say() =>
-        string.Create(CultureInfo.InvariantCulture, $"done {DaysDone} of the last {Days} days, {FocusTime.Say(WeekSeconds)} this week");
+    public string Say()
+    {
+        var days = string.Create(CultureInfo.InvariantCulture, $"done {DaysDone} of the last {Days} days");
+        return WeekSeconds > 0 ? $"{days}, {FocusTime.Say(WeekSeconds)} this week" : days;
+    }
 }
 
 /// <summary>One past day in short: how much of its list was done and the focus time logged on it.</summary>

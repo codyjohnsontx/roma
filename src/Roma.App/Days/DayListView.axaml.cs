@@ -69,7 +69,7 @@ public partial class DayListView : UserControl
     {
         if (e.PropertyName == nameof(DayListViewModel.History) && _watched?.History is null)
         {
-            Dispatcher.UIThread.Post(() => PastDays.Focus(NavigationMethod.Directional));
+            Dispatcher.UIThread.Post(() => PastDays.Focus(MainView.FocusMethod(this)));
         }
     }
 

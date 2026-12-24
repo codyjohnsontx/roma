@@ -22,8 +22,9 @@ public sealed class PastDaysTests : PastDaysTest
         Assert.Equal("Tuesday, December 22", screen.Date);
         // Done on five of the seven days from December 16 to 22, and 30, 60 and 60 minutes since Sunday.
         Assert.Equal("5 of 7 days, 2h 30m", screen.Streak("Practice guitar"));
-        Assert.Equal("1 of 7 days, 0m", screen.Streak("Stretch"));
-        Assert.Equal("3 of 7 days, 0m", screen.Streak("Inbox to zero"));
+        // An item with no focus time this week shows the days alone.
+        Assert.Equal("1 of 7 days", screen.Streak("Stretch"));
+        Assert.Equal("3 of 7 days", screen.Streak("Inbox to zero"));
         // The tags are as before.
         Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
     }
@@ -62,7 +63,7 @@ public sealed class PastDaysTests : PastDaysTest
         screen.Type("New item in Work", "Plan tomorrow");
         screen.Press(PhysicalKey.Enter);
 
-        Assert.Equal("0 of 7 days, 0m", screen.Streak("Plan tomorrow"));
+        Assert.Equal("0 of 7 days", screen.Streak("Plan tomorrow"));
     }
 
     [AvaloniaFact]

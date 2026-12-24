@@ -133,7 +133,9 @@ public class HistoryTests
         CheckOn(guitar, 20, 21, 22);
 
         Assert.Equal(3, Streak(guitar).DaysDone);
-        Assert.Equal("3 of 7 days, 0m", Streak(guitar).Describe());
+        // No focus time this week, so the text has no time part.
+        Assert.Equal("3 of 7 days", Streak(guitar).Describe());
+        Assert.Equal("done 3 of the last 7 days", Streak(guitar).Say());
     }
 
     [Fact]
@@ -393,7 +395,9 @@ public class HistoryTests
     public void Screen_readers_get_the_time_in_full_words(int seconds, string text)
     {
         Assert.Equal(text, FocusTime.Say(seconds));
-        Assert.Equal($"done 5 of the last 7 days, {text} this week", new RoutineStreak(5, seconds).Say());
+        Assert.Equal(
+            seconds == 0 ? "done 5 of the last 7 days" : $"done 5 of the last 7 days, {text} this week",
+            new RoutineStreak(5, seconds).Say());
     }
 
     // Past days
