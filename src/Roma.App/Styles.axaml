@@ -1,0 +1,80 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The named styles the screens use. Every colour, size and gap comes from Look.axaml. -->
+
+  <Style Selector="TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource RomaBodyFontSize}" />
+  </Style>
+  <Style Selector="TextBlock.title">
+    <Setter Property="FontSize" Value="{DynamicResource RomaTitleFontSize}" />
+    <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
+  </Style>
+  <Style Selector="TextBlock.strong">
+    <Setter Property="FontWeight" Value="{DynamicResource RomaStrongWeight}" />
+  </Style>
+  <Style Selector="TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource RomaMutedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.error">
+    <Setter Property="Foreground" Value="{DynamicResource RomaErrorBrush}" />
+  </Style>
+  <Style Selector="TextBlock.done">
+    <Setter Property="Foreground" Value="{DynamicResource RomaMutedBrush}" />
+    <Setter Property="TextDecorations" Value="Strikethrough" />
+  </Style>
+
+  <Style Selector="TextBox">
+    <Setter Property="FontSize" Value="{DynamicResource RomaBodyFontSize}" />
+    <Setter Property="MinHeight" Value="{DynamicResource RomaControlHeight}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaControlRadius}" />
+    <Setter Property="Padding" Value="8,5" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Path.icon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="StrokeThickness" Value="{DynamicResource RomaIconStroke}" />
+    <Setter Property="StrokeLineCap" Value="Round" />
+    <Setter Property="StrokeJoin" Value="Round" />
+    <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
+  </Style>
+
+  <Style Selector="Border.section">
+    <Setter Property="Background" Value="{DynamicResource RomaPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaSectionRadius}" />
+  </Style>
+  <Style Selector="Border.row">
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaRowLineBrush}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+
+  <Style Selector="Border.tag">
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaTagRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource RomaTagPadding}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.tag > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource RomaTagFontSize}" />
+  </Style>
+  <Style Selector="Border.tag.every-day">
+    <Setter Property="Background" Value="{DynamicResource RomaEveryDayTagBrush}" />
+  </Style>
+  <Style Selector="Border.tag.every-day > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource RomaEveryDayTagTextBrush}" />
+  </Style>
+  <Style Selector="Border.tag.carried">
+    <Setter Property="Background" Value="{DynamicResource RomaCarriedTagBrush}" />
+  </Style>
+  <Style Selector="Border.tag.carried > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource RomaCarriedTagTextBrush}" />
+  </Style>
+  <Style Selector="Border.tag.setup">
+    <Setter Property="Background" Value="{DynamicResource RomaSetupTagBrush}" />
+  </Style>
+  <Style Selector="Border.tag.setup > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource RomaSetupTagTextBrush}" />
+  </Style>
+</Styles>

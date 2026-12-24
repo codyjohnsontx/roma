@@ -1,0 +1,127 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    Roma's look in one place: colours for light and dark, type, spacing, corners and icon shapes.
+    Controls.axaml and the screens only refer to these keys, so change the look here.
+    Text colours keep a contrast of at least 4.5:1 on the surfaces they sit on, and control outlines at least 3:1.
+  -->
+
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <!-- Surfaces -->
+      <SolidColorBrush x:Key="RomaWindowBrush" Color="#FAF7F5" />
+      <SolidColorBrush x:Key="RomaPanelBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="RomaHoverBrush" Color="#F3EDE9" />
+      <SolidColorBrush x:Key="RomaPressedBrush" Color="#E9E0DA" />
+      <!-- Text -->
+      <SolidColorBrush x:Key="RomaInkBrush" Color="#2B2522" />
+      <SolidColorBrush x:Key="RomaMutedBrush" Color="#6F645E" />
+      <SolidColorBrush x:Key="RomaErrorBrush" Color="#B3261E" />
+      <!-- Lines: around a section, between rows, and around controls -->
+      <SolidColorBrush x:Key="RomaLineBrush" Color="#E3D9D3" />
+      <SolidColorBrush x:Key="RomaRowLineBrush" Color="#F1EAE5" />
+      <SolidColorBrush x:Key="RomaControlLineBrush" Color="#9A8D85" />
+      <!-- Accent (tomato) and done (leaf) -->
+      <Color x:Key="RomaAccentColor">#C93A21</Color>
+      <SolidColorBrush x:Key="RomaAccentBrush" Color="{StaticResource RomaAccentColor}" />
+      <SolidColorBrush x:Key="RomaDoneBrush" Color="#3F8F4F" />
+      <SolidColorBrush x:Key="RomaOnDoneBrush" Color="#FFFFFF" />
+      <!-- Tags -->
+      <SolidColorBrush x:Key="RomaEveryDayTagBrush" Color="#E4F3E6" />
+      <SolidColorBrush x:Key="RomaEveryDayTagTextBrush" Color="#2A6B38" />
+      <SolidColorBrush x:Key="RomaCarriedTagBrush" Color="#FDF1DC" />
+      <SolidColorBrush x:Key="RomaCarriedTagTextBrush" Color="#85560F" />
+      <SolidColorBrush x:Key="RomaSetupTagBrush" Color="#EEF0F6" />
+      <SolidColorBrush x:Key="RomaSetupTagTextBrush" Color="#4F5A7A" />
+      <!-- Text boxes keep the Fluent template, which reads these keys -->
+      <StaticResource x:Key="SystemAccentColor" ResourceKey="RomaAccentColor" />
+      <StaticResource x:Key="TextControlBackground" ResourceKey="RomaPanelBrush" />
+      <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="RomaPanelBrush" />
+      <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="RomaPanelBrush" />
+      <StaticResource x:Key="TextControlBorderBrush" ResourceKey="RomaControlLineBrush" />
+      <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="RomaAccentBrush" />
+      <StaticResource x:Key="TextControlForeground" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlForegroundPointerOver" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="RomaMutedBrush" />
+      <StaticResource x:Key="TextControlPlaceholderForegroundPointerOver" ResourceKey="RomaMutedBrush" />
+      <StaticResource x:Key="TextControlPlaceholderForegroundFocused" ResourceKey="RomaMutedBrush" />
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="RomaWindowBrush" Color="#1C1917" />
+      <SolidColorBrush x:Key="RomaPanelBrush" Color="#272220" />
+      <SolidColorBrush x:Key="RomaHoverBrush" Color="#332D2A" />
+      <SolidColorBrush x:Key="RomaPressedBrush" Color="#3F3733" />
+      <SolidColorBrush x:Key="RomaInkBrush" Color="#F1EBE7" />
+      <SolidColorBrush x:Key="RomaMutedBrush" Color="#B0A59E" />
+      <SolidColorBrush x:Key="RomaErrorBrush" Color="#FF8A7A" />
+      <SolidColorBrush x:Key="RomaLineBrush" Color="#3D3531" />
+      <SolidColorBrush x:Key="RomaRowLineBrush" Color="#322C29" />
+      <SolidColorBrush x:Key="RomaControlLineBrush" Color="#85786F" />
+      <Color x:Key="RomaAccentColor">#F0745C</Color>
+      <SolidColorBrush x:Key="RomaAccentBrush" Color="{StaticResource RomaAccentColor}" />
+      <SolidColorBrush x:Key="RomaDoneBrush" Color="#5FB870" />
+      <SolidColorBrush x:Key="RomaOnDoneBrush" Color="#1C1917" />
+      <SolidColorBrush x:Key="RomaEveryDayTagBrush" Color="#22382A" />
+      <SolidColorBrush x:Key="RomaEveryDayTagTextBrush" Color="#8FD19B" />
+      <SolidColorBrush x:Key="RomaCarriedTagBrush" Color="#3D2F14" />
+      <SolidColorBrush x:Key="RomaCarriedTagTextBrush" Color="#E5B566" />
+      <SolidColorBrush x:Key="RomaSetupTagBrush" Color="#2A2E3D" />
+      <SolidColorBrush x:Key="RomaSetupTagTextBrush" Color="#B3BDE0" />
+      <!-- Text boxes keep the Fluent template, which reads these keys -->
+      <StaticResource x:Key="SystemAccentColor" ResourceKey="RomaAccentColor" />
+      <StaticResource x:Key="TextControlBackground" ResourceKey="RomaPanelBrush" />
+      <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="RomaPanelBrush" />
+      <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="RomaPanelBrush" />
+      <StaticResource x:Key="TextControlBorderBrush" ResourceKey="RomaControlLineBrush" />
+      <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="RomaAccentBrush" />
+      <StaticResource x:Key="TextControlForeground" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlForegroundPointerOver" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="RomaInkBrush" />
+      <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="RomaMutedBrush" />
+      <StaticResource x:Key="TextControlPlaceholderForegroundPointerOver" ResourceKey="RomaMutedBrush" />
+      <StaticResource x:Key="TextControlPlaceholderForegroundFocused" ResourceKey="RomaMutedBrush" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <!-- Type -->
+  <x:Double x:Key="RomaTitleFontSize">22</x:Double>
+  <x:Double x:Key="RomaBodyFontSize">14</x:Double>
+  <x:Double x:Key="RomaTagFontSize">12</x:Double>
+  <FontWeight x:Key="RomaStrongWeight">SemiBold</FontWeight>
+
+  <!-- Spacing -->
+  <x:Double x:Key="RomaColumnWidth">640</x:Double>
+  <Thickness x:Key="RomaPagePadding">16,20,16,32</Thickness>
+  <x:Double x:Key="RomaSectionGap">14</x:Double>
+  <Thickness x:Key="RomaHeaderPadding">6,6,8,6</Thickness>
+  <Thickness x:Key="RomaRowPadding">10,6,6,6</Thickness>
+  <Thickness x:Key="RomaAddRowPadding">10,8,10,10</Thickness>
+  <x:Double x:Key="RomaGap">8</x:Double>
+  <x:Double x:Key="RomaSmallGap">4</x:Double>
+  <Thickness x:Key="RomaButtonPadding">10,4</Thickness>
+  <Thickness x:Key="RomaIconButtonPadding">6</Thickness>
+  <Thickness x:Key="RomaTagPadding">6,1</Thickness>
+  <x:Double x:Key="RomaControlHeight">30</x:Double>
+  <x:Double x:Key="RomaCheckSize">20</x:Double>
+
+  <!-- Corners and line weights -->
+  <CornerRadius x:Key="RomaSectionRadius">10</CornerRadius>
+  <CornerRadius x:Key="RomaControlRadius">7</CornerRadius>
+  <CornerRadius x:Key="RomaTagRadius">4</CornerRadius>
+  <CornerRadius x:Key="RomaBoxCheckRadius">5</CornerRadius>
+  <CornerRadius x:Key="RomaRoundCheckRadius">10</CornerRadius>
+  <x:Double x:Key="RomaIconStroke">1.6</x:Double>
+  <Thickness x:Key="RomaFocusThickness">2</Thickness>
+
+  <!-- Icons, drawn as lines in a 16 by 16 box -->
+  <StreamGeometry x:Key="RomaExpandedIcon">M 4,6 L 8,10 L 12,6</StreamGeometry>
+  <StreamGeometry x:Key="RomaCollapsedIcon">M 6,4 L 10,8 L 6,12</StreamGeometry>
+  <StreamGeometry x:Key="RomaUpIcon">M 8,13 L 8,3 M 4,7 L 8,3 L 12,7</StreamGeometry>
+  <StreamGeometry x:Key="RomaDownIcon">M 8,3 L 8,13 M 4,9 L 8,13 L 12,9</StreamGeometry>
+  <StreamGeometry x:Key="RomaDeleteIcon">M 4,4 L 12,12 M 12,4 L 4,12</StreamGeometry>
+  <StreamGeometry x:Key="RomaCheckIcon">M 3.5,8.5 L 6.8,11.5 L 12.5,5</StreamGeometry>
+</ResourceDictionary>

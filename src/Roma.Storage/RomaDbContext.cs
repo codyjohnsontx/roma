@@ -9,8 +9,8 @@ using Roma.Core.Timers;
 namespace Roma.Storage;
 
 /// <summary>
-/// The synced tables. Saving stamps every local change with this device's id and the per-field clock,
-/// and turns deletes into the deleted marker. Write through <see cref="DbContext.SaveChanges()"/>:
+/// The synced tables, and the local tables that stay on this computer. Saving stamps every local change
+/// to a synced row with this device's id and the per-field clock, and turns deletes into the deleted marker. Write through <see cref="DbContext.SaveChanges()"/>:
 /// ExecuteUpdate, ExecuteDelete and raw SQL skip the stamps.
 /// A row that changed since it was read fails with <see cref="DbUpdateConcurrencyException"/>; read it again in a new context.
 /// </summary>
@@ -101,6 +101,13 @@ public sealed class RomaDbContext : DbContext
             device.ToTable(nameof(LocalDevice));
             device.HasKey(d => d.Key);
             device.Property(d => d.Key).ValueGeneratedNever();
+        });
+
+        modelBuilder.Entity<CollapsedSection>(collapsed =>
+        {
+            collapsed.ToTable(nameof(CollapsedSection));
+            collapsed.HasKey(c => c.SectionId);
+            collapsed.Property(c => c.SectionId).ValueGeneratedNever();
         });
     }
 

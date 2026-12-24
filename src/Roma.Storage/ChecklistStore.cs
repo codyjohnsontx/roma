@@ -1,0 +1,113 @@
+using Microsoft.EntityFrameworkCore;
+using Roma.Core.Days;
+
+namespace Roma.Storage;
+
+/// <summary>
+/// The checklist as the local database holds it. The rules stay in <see cref="Checklist"/>:
+/// change it there, then call <see cref="Save"/>, which writes the rows that differ from the stored ones.
+/// Which sections are collapsed is kept here too, because that is local to this computer.
+/// </summary>
+public sealed class ChecklistStore
+{
+    private readonly RomaDatabase _database;
+    private readonly HashSet<Guid> _collapsed;
+    private Dictionary<Guid, object> _saved;
+
+    private ChecklistStore(RomaDatabase database, Checklist checklist, IEnumerable<Guid> collapsed)
+    {
+        _database = database;
+        Checklist = checklist;
+        _collapsed = [.. collapsed];
+        _saved = Rows(checklist);
+    }
+
+    public Checklist Checklist { get; }
+
+    /// <exception cref="RomaDatabaseException">The stored rows cannot be read.</exception>
+    public static ChecklistStore Load(RomaDatabase database)
+    {
+        try
+        {
+            using var context = database.CreateContext();
+            var checklist = new Checklist(
+                database.Time,
+                context.Sections.AsNoTracking().ToList(),
+                context.RoutineItems.AsNoTracking().ToList(),
+                context.RoutineChecks.AsNoTracking().ToList(),
+                context.OneOffItems.AsNoTracking().ToList());
+            return new ChecklistStore(database, checklist, context.Set<CollapsedSection>().AsNoTracking().Select(c => c.SectionId).ToList());
+        }
+        catch (Exception e) when (e is not RomaDatabaseException)
+        {
+            throw new RomaDatabaseException(database.FilePath, e.Message, e);
+        }
+    }
+
+    /// <summary>
+    /// Writes every row added, changed or removed since the last load or save, in one transaction.
+    /// If it fails nothing is written, and the next save tries the same rows again.
+    /// </summary>
+    public void Save()
+    {
+        var rows = Rows(Checklist);
+        using var context = _database.CreateContext();
+        foreach (var (id, row) in rows)
+        {
+            if (!_saved.TryGetValue(id, out var saved) || !saved.Equals(row))
+            {
+                context.Put(row);
+            }
+        }
+
+        foreach (var (id, row) in _saved)
+        {
+            if (!rows.ContainsKey(id))
+            {
+                context.Delete(row);
+            }
+        }
+
+        context.SaveChanges();
+        _saved = rows;
+    }
+
+    public bool IsCollapsed(Guid sectionId) => _collapsed.Contains(sectionId);
+
+    /// <summary>Saves whether this computer shows the section collapsed.</summary>
+    public void SetCollapsed(Guid sectionId, bool collapsed)
+    {
+        if (collapsed == IsCollapsed(sectionId))
+        {
+            return;
+        }
+
+        using var context = _database.CreateContext();
+        // One statement that is safe to repeat, so a second copy of the app changing the same section does no harm.
+        if (collapsed)
+        {
+            context.Database.ExecuteSql($"INSERT OR IGNORE INTO CollapsedSection (SectionId) VALUES ({sectionId})");
+        }
+        else
+        {
+            context.Database.ExecuteSql($"DELETE FROM CollapsedSection WHERE SectionId = {sectionId}");
+        }
+
+        if (collapsed)
+        {
+            _collapsed.Add(sectionId);
+        }
+        else
+        {
+            _collapsed.Remove(sectionId);
+        }
+    }
+
+    // The row types are records, so two copies of a row are equal exactly when no field differs.
+    private static Dictionary<Guid, object> Rows(Checklist checklist) =>
+        checklist.Sections.Select(r => KeyValuePair.Create(r.Id, (object)r))
+            .Concat(checklist.RoutineItems.Select(r => KeyValuePair.Create(r.Id, (object)r)))
+            .Concat(checklist.RoutineChecks.Select(r => KeyValuePair.Create(r.Id, (object)r)))
+            .Concat(checklist.OneOffItems.Select(r => KeyValuePair.Create(r.Id, (object)r)))
+            .ToDictionary();
+}

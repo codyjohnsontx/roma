@@ -2,19 +2,19 @@
 
 Roma is a desktop app for a daily checklist with focus timers, for Mac, Windows and Linux. It is written in C# on .NET 11 with [Avalonia](https://avaloniaui.net/) 12. The plan for the first version is on the [planning map](https://github.com/codyjohnsontx/roma/issues/1).
 
-Today the app is only an empty window titled "Roma" that creates its local database when it starts. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
+Today the app shows the day list: today's date and progress, and sections you can add, rename, reorder and collapse. Each section holds items you can add, check and delete. An item added with the "every day" box comes back fresh every day, and any other item stays on the list until it is checked or deleted. Every change is saved as you make it, and the list moves on to the new day at 4:00 AM while the app is open. Timers, history and sync are not built yet. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
 
 ## Project layout
 
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
 - `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` and the timer row types in `Timers/`. No Avalonia or operating system references.
 - `src/Roma.Storage`: the local SQLite database, through EF Core, with its migrations.
-- `src/Roma.App`: screens shared by every platform.
+- `src/Roma.App`: screens shared by every platform. `Look.axaml` holds every colour (light and dark), font size, gap and corner, so the look is changed there.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.
 - `tests/Roma.Storage.Tests`: storage tests on temporary database files.
-- `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`).
+- `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`) that click and type in the real window on a temporary database.
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
 ## Building it yourself
@@ -25,6 +25,12 @@ Install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). On
 dotnet build Roma.slnx
 dotnet test Roma.slnx
 dotnet run --project src/Roma.Desktop
+```
+
+The screen tests draw the window with the app's real renderer. To keep the pictures, name a folder in `ROMA_SCREENSHOTS`:
+
+```bash
+ROMA_SCREENSHOTS=/tmp/roma-screens dotnet test tests/Roma.App.Tests
 ```
 
 The macOS app (`src/Roma.Mac`) targets the `net11.0-macos` framework so that later versions can use Apple's notification and menu bar APIs. It builds only on a Mac, with the `macos` workload and the Xcode version that workload requires. The macOS job in the [Desktop workflow](.github/workflows/desktop.yml) pins a .NET SDK (11.0.101), workload (11.0.101.2) and Xcode (27.3) that work together, so install those versions. Xcode 27.3 needs macOS 26.6 or newer. Then:
@@ -39,7 +45,7 @@ If your Mac cannot run that Xcode, download the build from CI instead.
 
 ## Local data
 
-Roma keeps its data in one SQLite file, `roma.db`, in the per-user app data folder: `~/Library/Application Support/Roma` on a Mac, `%LOCALAPPDATA%\Roma` on Windows and `~/.local/share/Roma` on Linux (`$XDG_DATA_HOME/Roma` if that variable is set). The app applies new migrations when it opens the file. While it opens the file, it locks the empty file `roma.db.lock` beside it, so that two copies of Roma never migrate at once. If it cannot open or migrate the file, it shows the reason and leaves the file in place.
+Roma keeps its data in one SQLite file, `roma.db`, in the per-user app data folder: `~/Library/Application Support/Roma` on a Mac, `%LOCALAPPDATA%\Roma` on Windows and `~/.local/share/Roma` on Linux (`$XDG_DATA_HOME/Roma` if that variable is set). The app applies new migrations when it opens the file. While it opens the file, it locks the empty file `roma.db.lock` beside it, so that two copies of Roma never migrate at once. If it cannot open or migrate the file, it shows the reason and leaves the file in place. Which sections are collapsed is kept in the same file but belongs to this computer only and will not sync.
 
 After changing a stored type, add a migration with the EF Core tool (`dotnet tool install --global dotnet-ef --version 11.0.1`):
 

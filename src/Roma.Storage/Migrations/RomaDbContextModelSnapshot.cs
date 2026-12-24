@@ -16,7 +16,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223111343_InitialCreate";
+    public override string LastMigrationId => "20261224094728_CollapsedSections";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -320,6 +320,16 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("TimerRun");
+            });
+
+        modelBuilder.Entity("Roma.Storage.CollapsedSection", b =>
+            {
+                b.Property<Guid>("SectionId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("SectionId");
+
+                b.ToTable("CollapsedSection");
             });
 
         modelBuilder.Entity("Roma.Storage.LocalDevice", b =>

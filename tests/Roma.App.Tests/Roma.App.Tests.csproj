@@ -6,9 +6,14 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless.XUnit" />
+    <!-- Draws the screens for real, so tests can save screenshots. -->
+    <PackageReference Include="Avalonia.Skia" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Roma.Core.Tests\TestClock.cs" Link="TestClock.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Roma.App\Roma.App.csproj" />
