@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -16,7 +17,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
 
     private ChecklistStore Load() => ChecklistStore.Load(Open());
 
-    private static IEnumerable<string> Waiting(LocalSyncStore sync) => sync.NextPush()?.Rows.Select(r => r.Table.Name) ?? [];
+    private static IEnumerable<string> Waiting(LocalSyncStore sync, string account = Ana) => sync.NextPush(account)?.Rows.Select(r => r.Table.Name) ?? [];
 
     private static PullReply Page(long version, params SyncRow[] rows) => new([.. rows.Select(r => RowMessage.From(r) with { ServerVersion = version })], version, HasMore: false);
 
@@ -32,6 +33,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
     public void A_change_and_its_place_in_the_queue_are_saved_together()
     {
         var store = Load();
+        store.Sync.Claim(Ana, null);
         store.Checklist.AddSection("Work");
         Assert.Empty(Waiting(store.Sync));
 
@@ -47,7 +49,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
         store.Checklist.AddSection("Work");
         store.Save();
         store.Sync.Claim(Ana, null);
-        store.Sync.MarkSent(Ana, store.Sync.NextPush()!.Rows);
+        store.Sync.MarkSent(Ana, store.Sync.NextPush(Ana)!.Rows);
         Sql("CREATE TRIGGER Refuse BEFORE INSERT ON OneOffItem BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
         store.Checklist.RenameSection(store.Checklist.Sections[0].Id, "Office");
         store.Checklist.AddOneOffItem(store.Checklist.Today, store.Checklist.Sections[0].Id, "Call");
@@ -66,14 +68,14 @@ public sealed class LocalSyncStoreTests : TempDatabase
         var work = store.Checklist.AddSection("Work");
         store.Checklist.AddSection("Home");
         store.Save();
-        var batch = store.Sync.NextPush()!;
+        var batch = store.Sync.NextPush(Ana)!;
         // The clock has not moved, and still the second change is later than the first.
         store.Checklist.RenameSection(work.Id, "Office");
         store.Save();
 
         store.Sync.MarkSent(Ana, batch.Rows);
 
-        var row = Assert.Single(store.Sync.NextPush()!.Request.Rows);
+        var row = Assert.Single(store.Sync.NextPush(Ana)!.Request.Rows);
         Assert.Equal("Office", row.Fields["Name"].Value.GetString());
     }
 
@@ -91,7 +93,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
         }
 
         List<string> sent = [];
-        while (store.Sync.NextPush(maxRows: 2) is { } batch)
+        while (store.Sync.NextPush(Ana, maxRows: 2) is { } batch)
         {
             Assert.InRange(batch.Rows.Count, 1, 2);
             sent.AddRange(batch.Request.Rows.Select(r => r.Fields["Name"].Value.GetString()!));
@@ -99,14 +101,15 @@ public sealed class LocalSyncStoreTests : TempDatabase
         }
 
         Assert.Equal(names, sent);
-        store.Sync.StartOver(Ana, null);
-        Assert.Single(store.Sync.NextPush(maxBytes: 1)!.Rows);
+        store.Sync.StartOver(Ana);
+        Assert.Single(store.Sync.NextPush(Ana, maxBytes: 1)!.Rows);
     }
 
     [Fact]
     public void A_running_timer_goes_after_the_one_it_replaced()
     {
         var store = Load();
+        store.Sync.Claim(Ana, null);
         var work = store.Checklist.AddSection("Work");
         var call = store.Checklist.AddOneOffItem(store.Checklist.Today, work.Id, "Call");
         store.Save();
@@ -115,7 +118,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
         Clock.Advance(TimeSpan.FromMinutes(1));
         store.Save(engine.Start(ItemKind.OneOff, call.Id, TimerSetup.Countdown(5)));
 
-        var timers = store.Sync.NextPush()!.Rows.Where(r => r.Table.Name == nameof(TimerRun)).Select(r => ((TimerRun)r.ToRow()).State);
+        var timers = store.Sync.NextPush(Ana)!.Rows.Where(r => r.Table.Name == nameof(TimerRun)).Select(r => ((TimerRun)r.ToRow()).State);
 
         Assert.Equal([TimerRunState.Stopped, TimerRunState.Running], timers);
     }
@@ -127,17 +130,17 @@ public sealed class LocalSyncStoreTests : TempDatabase
         store.Sync.Claim(Ana, null);
         var work = store.Checklist.AddSection("Work");
         store.Save();
-        store.Sync.MarkRefused(Ana, store.Sync.NextPush()!.Rows[0]);
-        Assert.True(store.Sync.HasRefused());
-        Assert.Null(store.Sync.NextPush());
+        store.Sync.MarkRefused(Ana, store.Sync.NextPush(Ana)!.Rows[0]);
+        Assert.True(store.Sync.HasRefused(Ana));
+        Assert.Null(store.Sync.NextPush(Ana));
 
-        store.Sync.RetryRefused();
-        Assert.NotNull(store.Sync.NextPush());
-        store.Sync.MarkRefused(Ana, store.Sync.NextPush()!.Rows[0]);
+        store.Sync.RetryRefused(Ana);
+        Assert.NotNull(store.Sync.NextPush(Ana));
+        store.Sync.MarkRefused(Ana, store.Sync.NextPush(Ana)!.Rows[0]);
         store.Checklist.RenameSection(work.Id, "Office");
         store.Save();
 
-        Assert.Equal((true, false), (store.Sync.NextPush() is not null, store.Sync.HasRefused()));
+        Assert.Equal((true, false), (store.Sync.NextPush(Ana) is not null, store.Sync.HasRefused(Ana)));
     }
 
     [Fact]
@@ -151,7 +154,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
         Assert.Equal(new SyncAccount(Ana, "ana@example.com", 0, null), Load().Sync.GetAccount());
 
         Assert.Equal(PullResult.Outdated, sync.ApplyPull(Ben, 0, Page(7, Section("Garden", UtcNow))));
-        sync.SetSynced(Ben);
+        Assert.Throws<OtherAccountException>(() => sync.SetSynced(Ben));
 
         Assert.Equal(0L, Sql("SELECT count(*) FROM Section"));
         Assert.Equal((0, null), (sync.GetAccount()!.Since, sync.GetAccount()!.LastSyncedAtUtc));
@@ -168,10 +171,58 @@ public sealed class LocalSyncStoreTests : TempDatabase
         Assert.Equal(PullResult.Outdated, sync.ApplyPull(Ana, 0, page));
         Assert.Equal(PullResult.NothingNew, sync.ApplyPull(Ana, 7, page));
 
-        Assert.Null(sync.NextPush());
+        Assert.Null(sync.NextPush(Ana));
         Assert.Equal(7, sync.GetAccount()!.Since);
         Assert.Equal("Work", Assert.Single(Load().Checklist.Sections).Name);
         Assert.Equal(7L, Sql("SELECT ServerVersion FROM Section WHERE Name = 'Work'"));
+    }
+
+    [Fact]
+    public async Task Two_copies_that_store_the_same_new_rows_at_once_store_them_once()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        LocalSyncStore[] copies = [Load().Sync, Load().Sync];
+        copies[0].Claim(Ana, null);
+        var page = Page(7, Section("Work", UtcNow));
+        await using var connection = new SqliteConnection($"Data Source={DbPath};Pooling=False");
+        connection.Open();
+        // Neither can write until both have begun.
+        var held = connection.BeginTransaction();
+        var storing = copies.Select(copy => Task.Run(() => copy.ApplyPull(Ana, 0, page), cancel)).ToList();
+        await Task.Delay(500, cancel);
+        held.Dispose();
+
+        var results = await Task.WhenAll(storing);
+
+        Assert.Equal([PullResult.Outdated, PullResult.Changed], results.Order());
+        Assert.Equal("Work", Assert.Single(Load().Checklist.Sections).Name);
+        Assert.Equal(7, copies[1].GetAccount()!.Since);
+    }
+
+    [Fact]
+    public void Once_the_list_is_handed_over_nothing_can_be_done_with_it_for_the_account_before()
+    {
+        var store = Load();
+        store.Sync.Claim(Ana, null);
+        store.Checklist.AddSection("Work");
+        store.Save();
+        var sent = store.Sync.NextPush(Ana)!.Rows;
+        store.Sync.HandOver(Ben, "ben@example.com");
+        store.Sync.MarkRefused(Ben, sent[0]);
+        Clock.Advance(TimeSpan.FromHours(-1));
+
+        Assert.Throws<OtherAccountException>(() => store.Sync.NextPush(Ana));
+        Assert.Throws<OtherAccountException>(() => store.Sync.MarkSent(Ana, sent));
+        Assert.Throws<OtherAccountException>(() => store.Sync.MarkRefused(Ana, sent[0]));
+        Assert.Throws<OtherAccountException>(() => store.Sync.HasRefused(Ana));
+        Assert.Throws<OtherAccountException>(() => store.Sync.RetryRefused(Ana));
+        Assert.Throws<OtherAccountException>(() => store.Sync.StartOver(Ana));
+        Assert.True(store.Sync.HasRefused(Ben));
+        store.Sync.RetryRefused(Ben);
+        Assert.Throws<OtherAccountException>(() => store.Sync.RestampFromFuture(Ana));
+
+        Assert.Equal(new SyncAccount(Ben, "ben@example.com", 0, null), store.Sync.GetAccount());
+        Assert.Equal(sent[0].Fields["Name"].ChangedAtUtc, Assert.Single(store.Sync.NextPush(Ben)!.Rows).Fields["Name"].ChangedAtUtc);
     }
 
     [Fact]
@@ -189,7 +240,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
 
         store.Sync.ApplyPull(Ana, 0, Page(3, pulled));
 
-        var row = Assert.Single(store.Sync.NextPush()!.Rows);
+        var row = Assert.Single(store.Sync.NextPush(Ana)!.Rows);
         Assert.Equal(new Section { Id = work.Id, Name = "Office", SortOrder = 5 }, row.ToRow());
         Assert.Equal((store.DeviceId, pulled.DeviceId), (row.Fields["Name"].DeviceId, row.Fields["SortOrder"].DeviceId));
     }
@@ -215,7 +266,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
         store.Sync.Claim(Ana, null);
         store.Checklist.AddSection("Work");
         store.Save();
-        store.Sync.MarkSent(Ana, store.Sync.NextPush()!.Rows);
+        store.Sync.MarkSent(Ana, store.Sync.NextPush(Ana)!.Rows);
         var entry = new TimeEntry
         {
             Id = Guid.NewGuid(), ItemId = Guid.NewGuid(), ItemKind = ItemKind.OneOff, Day = new(2026, 12, 22),
@@ -225,11 +276,11 @@ public sealed class LocalSyncStoreTests : TempDatabase
         store.Sync.ApplyPull(Ana, 0, Page(9,
             Section("Home", UtcNow),
             SyncRow.From(entry, entry.Id, false, fields, fields.ToDictionary(f => f.Key, _ => entry.DeviceId))));
-        Assert.Null(store.Sync.NextPush());
+        Assert.Null(store.Sync.NextPush(Ana));
 
-        store.Sync.StartOver(Ben, "ben@example.com");
+        store.Sync.HandOver(Ben, "ben@example.com");
 
-        Assert.Equal(["Section", "Section"], Waiting(store.Sync));
+        Assert.Equal(["Section", "Section"], Waiting(store.Sync, Ben));
         Assert.Equal((Ben, 0), (store.Sync.GetAccount()!.Id, store.Sync.GetAccount()!.Since));
     }
 
@@ -240,10 +291,10 @@ public sealed class LocalSyncStoreTests : TempDatabase
         sync.Claim(Ana, null);
         sync.SetSynced(Ana);
 
-        sync.StartOver(Ana, null);
+        sync.StartOver(Ana);
         Assert.Equal(UtcNow, sync.GetAccount()!.LastSyncedAtUtc);
 
-        sync.StartOver(Ben, null);
+        sync.HandOver(Ben, null);
         Assert.Null(sync.GetAccount()!.LastSyncedAtUtc);
     }
 
@@ -257,14 +308,14 @@ public sealed class LocalSyncStoreTests : TempDatabase
         Clock.Advance(TimeSpan.FromHours(2));
         store.Checklist.AddSection("Home");
         store.Save();
-        Assert.False(store.Sync.RestampFromFuture());
+        Assert.False(store.Sync.RestampFromFuture(Ana));
 
         Clock.Advance(TimeSpan.FromHours(-1));
-        Assert.True(store.Sync.RestampFromFuture());
+        Assert.True(store.Sync.RestampFromFuture(Ana));
 
-        var times = store.Sync.NextPush()!.Rows.SelectMany(r => r.Fields.Values).Select(f => f.ChangedAtUtc).Distinct();
+        var times = store.Sync.NextPush(Ana)!.Rows.SelectMany(r => r.Fields.Values).Select(f => f.ChangedAtUtc).Distinct();
         Assert.Equal([UtcNow.AddHours(-1), UtcNow], times);
-        Assert.False(store.Sync.RestampFromFuture());
+        Assert.False(store.Sync.RestampFromFuture(Ana));
     }
 
     [Fact]
@@ -284,11 +335,12 @@ public sealed class LocalSyncStoreTests : TempDatabase
 
         var after = Load();
 
-        var rows = after.Sync.NextPush()!.Rows.ToDictionary(r => r.Table.Name);
+        Assert.Null(after.Sync.GetAccount());
+        after.Sync.Claim(Ana, null);
+        var rows = after.Sync.NextPush(Ana)!.Rows.ToDictionary(r => r.Table.Name);
         Assert.Equal(["OneOffItem", "Section"], rows.Keys.Order());
         Assert.Equal(["Name", "SortOrder"], rows["Section"].Fields.Keys.Order());
         Assert.True(rows["OneOffItem"].IsDeleted);
         Assert.All(rows.Values.SelectMany(r => r.Fields.Values), f => Assert.Equal(after.DeviceId, f.DeviceId));
-        Assert.Null(after.Sync.GetAccount());
     }
 }
