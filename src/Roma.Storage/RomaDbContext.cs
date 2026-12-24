@@ -133,8 +133,6 @@ public sealed class RomaDbContext : DbContext
             account.ToTable("SyncAccount");
             account.HasKey(a => a.Key);
             account.Property(a => a.Key).ValueGeneratedNever();
-            // Two open copies of Roma may pull at once, and the second must not store a page that the first has passed.
-            account.Property(a => a.Since).IsConcurrencyToken();
         });
 
         modelBuilder.Entity<LocalDevice>(device =>

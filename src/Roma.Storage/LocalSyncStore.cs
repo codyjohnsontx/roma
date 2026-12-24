@@ -11,6 +11,9 @@ namespace Roma.Storage;
 /// <summary>Rows to send in one push, as they were when they were read.</summary>
 public sealed record PushBatch(PushRequest Request, IReadOnlyList<SyncRow> Rows);
 
+/// <summary>The list does not belong to the account that a <see cref="LocalSyncStore"/> was asked to use it for. Nothing was changed.</summary>
+public sealed class OtherAccountException() : Exception("The list belongs to another account.");
+
 /// <summary>What became of a pulled page.</summary>
 public enum PullResult
 {
@@ -26,9 +29,10 @@ public enum PullResult
 
 /// <summary>
 /// The local database as sync uses it: the rows that wait to be sent, and the rows the server sends.
-/// Every method is one transaction, and none of them waits for the network.
-/// A method that names an account does nothing when the list belongs to another one, so an answer that arrives late
-/// can never mix two people's lists.
+/// Every method is one transaction that no other open copy of Roma can write into, and none of them waits for the network.
+/// A method that names an account changes nothing when the list belongs to another one, so an answer that arrives late
+/// can never mix two people's lists. Unless it returns that, it throws <see cref="OtherAccountException"/>.
+/// Only <see cref="HandOver"/> gives a list that has an account to another one.
 /// </summary>
 public sealed class LocalSyncStore(RomaDatabase database)
 {
@@ -63,12 +67,11 @@ public sealed class LocalSyncStore(RomaDatabase database)
     });
 
     /// <summary>
-    /// Gives the list to this account, whoever had it before, and syncs it from the beginning:
-    /// everything is pulled again and every row is sent, except the timers and logged time of other devices.
+    /// Gives the list to this account, whoever had it before, and syncs it from the beginning as <see cref="StartOver(string)"/> does.
+    /// This is only for the person's own answer.
     /// </summary>
-    public void StartOver(string accountId, string? email) => Use(context =>
+    public void HandOver(string accountId, string? email) => Use(context =>
     {
-        using var transaction = context.Database.BeginTransaction();
         var account = Account(context);
         if (account is null)
         {
@@ -81,22 +84,27 @@ public sealed class LocalSyncStore(RomaDatabase database)
 
         account.AccountId = accountId;
         account.Email = email;
-        account.Since = 0;
-        context.SaveSynced();
-        Mark(context, from: null, SendState.Waiting);
-        transaction.Commit();
+        StartOver(context, account);
         return true;
     });
 
-    public bool HasRefused() => Use(context =>
+    /// <summary>
+    /// Syncs the account's list from the beginning: everything is pulled again and every row is sent,
+    /// except the timers and logged time of other devices.
+    /// </summary>
+    public void StartOver(string accountId) => UseOwn(accountId, (context, account) =>
+    {
+        StartOver(context, account);
+        return true;
+    });
+
+    public bool HasRefused(string accountId) => UseOwn(accountId, (context, _) =>
         SyncTable.All.Values.Any(table => (bool)AnyRefusedInTable.MakeGenericMethod(table.RowType).Invoke(this, [context, table])!));
 
     /// <summary>Puts the rows that the server refused back in the queue.</summary>
-    public void RetryRefused() => Use(context =>
+    public void RetryRefused(string accountId) => UseOwn(accountId, (context, _) =>
     {
-        using var transaction = context.Database.BeginTransaction();
         Mark(context, SendState.Refused, SendState.Waiting);
-        transaction.Commit();
         return true;
     });
 
@@ -104,7 +112,7 @@ public sealed class LocalSyncStore(RomaDatabase database)
     /// The next rows to send, the oldest change first, or null when none wait. A row is sent whole,
     /// so it does not matter what the server already has of it.
     /// </summary>
-    public PushBatch? NextPush(int maxRows = PushRequest.MaxRows, int maxBytes = PushRequest.MaxBytes) => Use(context =>
+    public PushBatch? NextPush(string accountId, int maxRows = PushRequest.MaxRows, int maxBytes = PushRequest.MaxBytes) => UseOwn(accountId, (context, _) =>
     {
         var waiting = SyncTable.All.Values
             .SelectMany(table => Load(context, table, ids: null))
@@ -144,7 +152,7 @@ public sealed class LocalSyncStore(RomaDatabase database)
     /// Gives the waiting changes of this device that are stamped later than now the current time.
     /// Returns false when there are none, and then a clock that is ahead has not been corrected yet.
     /// </summary>
-    public bool RestampFromFuture() => Use(context =>
+    public bool RestampFromFuture(string accountId) => UseOwn(accountId, (context, _) =>
     {
         var now = database.Time.GetUtcNow().UtcDateTime;
         var isAny = false;
@@ -176,55 +184,43 @@ public sealed class LocalSyncStore(RomaDatabase database)
     public PullResult ApplyPull(string accountId, long since, PullReply page)
     {
         var pulled = page.Rows.Select(r => (Row: r.ToSyncRow(), Version: r.ServerVersion)).ToList();
-        try
+        return Use(context =>
         {
-            return Use(context =>
+            if (Account(context) is not { } account || account.AccountId != accountId || account.Since != since)
             {
-                if (Account(context) is not { } account || account.AccountId != accountId || account.Since != since)
-                {
-                    return PullResult.Outdated;
-                }
+                return PullResult.Outdated;
+            }
 
-                var isChanged = false;
-                foreach (var table in pulled.GroupBy(p => p.Row.Table))
+            var isChanged = false;
+            foreach (var table in pulled.GroupBy(p => p.Row.Table))
+            {
+                var stored = Load(context, table.Key, [.. table.Select(p => p.Row.Id)]).ToDictionary(e => Get<Guid>(e, "Id"));
+                foreach (var (row, version) in table)
                 {
-                    var stored = Load(context, table.Key, [.. table.Select(p => p.Row.Id)]).ToDictionary(e => Get<Guid>(e, "Id"));
-                    foreach (var (row, version) in table)
+                    var entry = stored.GetValueOrDefault(row.Id);
+                    var before = entry is null ? null : Read(entry);
+                    var merged = SyncMerge.Merge(before, row);
+                    if (entry is null || !ReferenceEquals(merged, before))
                     {
-                        var entry = stored.GetValueOrDefault(row.Id);
-                        var before = entry is null ? null : Read(entry);
-                        var merged = SyncMerge.Merge(before, row);
-                        if (entry is null || !ReferenceEquals(merged, before))
-                        {
-                            stored[row.Id] = entry = Write(context, entry, merged);
-                            isChanged = true;
-                        }
-
-                        entry.Property(SyncColumns.ServerVersion).CurrentValue = version;
+                        stored[row.Id] = entry = Write(context, entry, merged);
+                        isChanged = true;
                     }
-                }
 
-                account.Since = page.ServerVersion;
-                context.SaveSynced();
-                return isChanged ? PullResult.Changed : PullResult.NothingNew;
-            });
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Another open copy of Roma changed one of the rows in between.
-            return PullResult.Outdated;
-        }
+                    entry.Property(SyncColumns.ServerVersion).CurrentValue = version;
+                }
+            }
+
+            account.Since = page.ServerVersion;
+            context.SaveSynced();
+            return isChanged ? PullResult.Changed : PullResult.NothingNew;
+        });
     }
 
     /// <summary>Remembers that a sync has just finished.</summary>
-    public void SetSynced(string accountId) => Use(context =>
+    public void SetSynced(string accountId) => UseOwn(accountId, (context, account) =>
     {
-        if (Account(context) is { } account && account.AccountId == accountId)
-        {
-            account.LastSyncedAtUtc = database.Time.GetUtcNow().UtcDateTime;
-            context.SaveSynced();
-        }
-
+        account.LastSyncedAtUtc = database.Time.GetUtcNow().UtcDateTime;
+        context.SaveSynced();
         return true;
     });
 
@@ -236,19 +232,22 @@ public sealed class LocalSyncStore(RomaDatabase database)
         lock (database.OneWriter)
         {
             using var context = database.CreateContext();
-            return use(context);
+            // It takes the write lock at once, so another open copy of Roma cannot change what is read here before it is written.
+            using var transaction = context.Database.BeginTransaction();
+            var result = use(context);
+            transaction.Commit();
+            return result;
         }
     }
 
+    /// <exception cref="OtherAccountException">The list does not belong to this account.</exception>
+    private T UseOwn<T>(string accountId, Func<RomaDbContext, SyncAccountRow, T> use) => Use(context =>
+        Account(context) is { } account && account.AccountId == accountId ? use(context, account) : throw new OtherAccountException());
+
     private static SyncAccountRow? Account(RomaDbContext context) => context.Set<SyncAccountRow>().SingleOrDefault();
 
-    private void Mark(string accountId, IEnumerable<SyncRow> rows, SendState state) => Use(context =>
+    private void Mark(string accountId, IEnumerable<SyncRow> rows, SendState state) => UseOwn(accountId, (context, _) =>
     {
-        if (Account(context)?.AccountId != accountId)
-        {
-            return false;
-        }
-
         foreach (var table in rows.GroupBy(r => r.Table))
         {
             var sent = table.ToDictionary(r => r.Id);
@@ -267,6 +266,13 @@ public sealed class LocalSyncStore(RomaDatabase database)
         context.SaveSynced();
         return true;
     });
+
+    private void StartOver(RomaDbContext context, SyncAccountRow account)
+    {
+        account.Since = 0;
+        context.SaveSynced();
+        Mark(context, from: null, SendState.Waiting);
+    }
 
     private void Mark(RomaDbContext context, SendState? from, SendState to)
     {

@@ -1,6 +1,9 @@
+using System.Net;
 using Avalonia.Headless.XUnit;
 using Roma.App.Sync;
 using Roma.Core.Days;
+using Roma.Core.Sync;
+using Roma.Storage;
 using Xunit;
 
 namespace Roma.Sync.Tests;
@@ -62,6 +65,71 @@ public sealed class OtherAccountTests : SyncTest
         await other.SignIn();
         Assert.Equal(["[x] Call the bank"], other.Screen.Items("Work"));
     }
+
+    [AvaloniaFact]
+    public async Task A_list_handed_over_while_a_push_is_on_its_way_sends_nothing_more_to_the_first_account()
+    {
+        var computer = NewComputer();
+        computer.AddSection("Work");
+        await computer.SignIn();
+        computer.AddItem("Work", "Call the bank");
+        var pushes = computer.Wire.Pushes.Count();
+        var arrived = new TaskCompletionSource();
+        var goOn = new TaskCompletionSource();
+        computer.Wire.Before = async (path, _) =>
+        {
+            if (path == "/sync/push")
+            {
+                arrived.TrySetResult();
+                await goOn.Task;
+            }
+
+            return null;
+        };
+        var syncing = computer.TriesToSync();
+        await arrived.Task;
+
+        // As the person's answer in another open copy of Roma does.
+        HandOverToBen(computer);
+        computer.Change(list => list.AddOneOffItem(list.Today, list.Sections[0].Id, "Water the plants"));
+        goOn.SetResult();
+
+        Assert.Equal(SyncStatus.ServerTrouble, await syncing.WaitAsync(TimeSpan.FromSeconds(20), Cancel));
+        Assert.Equal(SyncStatus.OtherAccount, await computer.TriesToSync());
+        Assert.Equal(pushes + 1, computer.Wire.Pushes.Count());
+        Assert.Equal((1, 1), (await Count<Section>(), await Count<OneOffItem>()));
+        Assert.Equal(["OneOffItem", "OneOffItem", "Section"], WaitingForBen(computer));
+    }
+
+    [AvaloniaFact]
+    public async Task A_list_handed_over_before_an_unknown_version_is_not_taken_back()
+    {
+        var computer = NewComputer();
+        computer.AddSection("Work");
+        await computer.SignIn();
+        var pushes = computer.Wire.Pushes.Count();
+        computer.Wire.Before = (path, _) =>
+        {
+            if (path != "/sync/pull")
+            {
+                return Task.FromResult<HttpResponseMessage?>(null);
+            }
+
+            HandOverToBen(computer);
+            return Task.FromResult<HttpResponseMessage?>(Wire.Refusal(HttpStatusCode.Conflict, SyncErrors.UnknownVersion));
+        };
+
+        Assert.Equal(SyncStatus.ServerTrouble, await computer.TriesToSync());
+
+        Assert.Equal(SyncStatus.OtherAccount, await computer.TriesToSync());
+        Assert.Equal(pushes, computer.Wire.Pushes.Count());
+        Assert.Equal(["Section"], WaitingForBen(computer));
+    }
+
+    private static void HandOverToBen(Computer computer) => ChecklistStore.Load(computer.Database).Sync.HandOver("bens-id", Ben);
+
+    private static IEnumerable<string> WaitingForBen(Computer computer) =>
+        ChecklistStore.Load(computer.Database).Sync.NextPush("bens-id")!.Rows.Select(r => r.Table.Name).Order();
 
     [AvaloniaFact]
     public async Task The_list_can_be_added_to_the_other_account_on_purpose()

@@ -212,9 +212,12 @@ public sealed class Syncer : ObservableObject
         _failures = 0;
         try
         {
-            await Task.Run(_store.RetryRefused);
+            if (_account.AccountId is { } id)
+            {
+                await Task.Run(() => _store.RetryRefused(id));
+            }
         }
-        catch (Exception e) when (IsLocalTrouble(e))
+        catch (Exception e) when (IsLocalTrouble(e) || e is OtherAccountException)
         {
             // The sync below finds the same trouble and shows it.
         }
@@ -233,7 +236,7 @@ public sealed class Syncer : ObservableObject
         var email = _account.Email;
         try
         {
-            await Task.Run(() => _store.StartOver(id, email));
+            await Task.Run(() => _store.HandOver(id, email));
         }
         catch (Exception e) when (IsLocalTrouble(e))
         {
@@ -354,6 +357,11 @@ public sealed class Syncer : ObservableObject
         {
             result = e.IsOffline ? SyncStatus.Offline : SyncStatus.ServerTrouble;
         }
+        catch (OtherAccountException)
+        {
+            // Another open copy of Roma has given the list to another account. The next sync finds out whose it is.
+            result = SyncStatus.ServerTrouble;
+        }
         catch (SyncRefusedException e)
         {
             Log(e.Error);
@@ -422,12 +430,12 @@ public sealed class Syncer : ObservableObject
         }
 
         var trouble = await Push(access.AccountId, cancel);
-        if (await Pull(access.AccountId, email, cancel))
+        if (await Pull(access.AccountId, cancel))
         {
             trouble = await Push(access.AccountId, cancel);
         }
 
-        trouble ??= await Task.Run(_store.HasRefused, cancel) ? SyncStatus.Problem : null;
+        trouble ??= await Task.Run(() => _store.HasRefused(access.AccountId), cancel) ? SyncStatus.Problem : null;
         if (trouble is null)
         {
             await Task.Run(() => _store.SetSynced(access.AccountId), cancel);
@@ -446,7 +454,7 @@ public sealed class Syncer : ObservableObject
         while (!_isPushHalted)
         {
             var rows = maxRows;
-            if (await Task.Run(() => _store.NextPush(rows), cancel) is not { } batch)
+            if (await Task.Run(() => _store.NextPush(accountId, rows), cancel) is not { } batch)
             {
                 return null;
             }
@@ -476,7 +484,7 @@ public sealed class Syncer : ObservableObject
                     case SyncErrors.OtherDevice when row is not null:
                         await Task.Run(() => _store.MarkSent(accountId, [row]), cancel);
                         break;
-                    case SyncErrors.ClockAhead when !hasRestamped && await Task.Run(_store.RestampFromFuture, cancel):
+                    case SyncErrors.ClockAhead when !hasRestamped && await Task.Run(() => _store.RestampFromFuture(accountId), cancel):
                         hasRestamped = true;
                         break;
                     case SyncErrors.ClockAhead:
@@ -503,7 +511,7 @@ public sealed class Syncer : ObservableObject
     /// Fetches everything new. Returns true when the server did not know this computer's version:
     /// then everything was fetched from the beginning and every row waits to be sent again.
     /// </summary>
-    private async Task<bool> Pull(string accountId, string? email, CancellationToken cancel)
+    private async Task<bool> Pull(string accountId, CancellationToken cancel)
     {
         var hasStartedOver = false;
         var outdated = 0;
@@ -513,8 +521,7 @@ public sealed class Syncer : ObservableObject
             {
                 if (await Task.Run(_store.GetAccount, cancel) is not { } list || list.Id != accountId)
                 {
-                    // Another open copy of Roma has given the list to another account.
-                    throw new SyncUnreachableException(isOffline: false);
+                    throw new OtherAccountException();
                 }
 
                 // Another open copy of Roma on this computer may have pulled since the screen was last read.
@@ -529,7 +536,7 @@ public sealed class Syncer : ObservableObject
                 catch (SyncRefusedException e) when (e.Error.Error == SyncErrors.UnknownVersion && !hasStartedOver)
                 {
                     Log(e.Error);
-                    await Task.Run(() => _store.StartOver(accountId, email), cancel);
+                    await Task.Run(() => _store.StartOver(accountId), cancel);
                     hasStartedOver = true;
                     continue;
                 }

@@ -409,7 +409,6 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<long>("Since")
-                    .IsConcurrencyToken()
                     .HasColumnType("INTEGER");
 
                 b.HasKey("Key");

@@ -407,7 +407,6 @@ partial class _20261224130148_Sync
                     .HasColumnType("TEXT");
 
                 b.Property<long>("Since")
-                    .IsConcurrencyToken()
                     .HasColumnType("INTEGER");
 
                 b.HasKey("Key");
