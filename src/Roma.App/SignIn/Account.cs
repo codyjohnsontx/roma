@@ -129,7 +129,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         _ => "Account, not signed in",
     };
 
-    /// <summary>Picks up the sign-in kept from the last start, if there is one.</summary>
+    /// <summary>Picks up the sign-in kept on this computer, if there is one: when the app starts, and after a new sign-in that did not work.</summary>
     public async Task Start()
     {
         var saved = await UseStore(() =>
