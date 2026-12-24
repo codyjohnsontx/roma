@@ -33,12 +33,28 @@ public class SettingsTests
     [InlineData(Settings.EncryptionKey, "not a key")]
     [InlineData(Settings.EncryptionKey, "bm90IGEga2V5")]
     [InlineData(Settings.SignUpMode, "Opne")]
+    [InlineData(Settings.PublicHost, "https://roma.example")]
+    [InlineData(Settings.PublicHost, "roma.example/path")]
+    [InlineData(Settings.MigrateOnStart, "yes")]
     public void A_setting_that_cannot_be_used_is_named_without_its_value(string setting, string value)
     {
         var error = StartError((setting, value));
 
         Assert.StartsWith(setting, error);
         Assert.DoesNotContain(value, error);
+    }
+
+    [Theory]
+    [InlineData("postgresql://roma:hidden@db.example/roma?sslmode=require")]
+    [InlineData("Host=db.example;Port=hidden")]
+    [InlineData("Username=roma;Password=hidden")]
+    [InlineData("hidden")]
+    public void A_connection_string_in_another_form_is_refused_without_showing_it(string value)
+    {
+        var error = StartError((Settings.Database, value));
+
+        Assert.StartsWith("ConnectionStrings__Roma must be a connection string in the .NET form", error);
+        Assert.DoesNotContain("hidden", error);
     }
 
     [Fact]

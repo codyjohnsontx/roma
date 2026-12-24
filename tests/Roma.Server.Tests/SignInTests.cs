@@ -362,6 +362,44 @@ public class SignInTests : PostgresDatabase
         Assert.Null(reply.Headers.Location);
     }
 
+    [Theory]
+    [InlineData("Host", "other.example")]
+    [InlineData("X-Forwarded-Host", "other.example")]
+    [InlineData("X-Forwarded-Proto", "http")]
+    [InlineData("X-Forwarded-Prefix", "/other")]
+    [InlineData("Forwarded", "host=other.example;proto=http")]
+    public async Task Behind_a_host_that_handles_https_only_the_setting_decides_the_address(string header, string value)
+    {
+        // The second setting makes ASP.NET Core read X-Forwarded headers, and must not weaken the first.
+        foreach (var readsHeaders in new[] { "false", "true" })
+        {
+            await using var server = NewServer((Settings.PublicHost, "roma.example"), ("FORWARDEDHEADERS_ENABLED", readsHeaders));
+            var client = server.CreateClient(new() { BaseAddress = new("http://10.0.0.1:10000"), AllowAutoRedirect = false });
+            client.DefaultRequestHeaders.Add(header, value);
+
+            var toGoogle = await client.GetAsync(AuthorizeUrl(), Cancel);
+            var about = await client.GetFromJsonAsync<JsonElement>("/.well-known/openid-configuration", Cancel);
+
+            Assert.Equal("accounts.google.com", toGoogle.Headers.Location!.Host);
+            Assert.Equal("https://roma.example/signin-google", Query(toGoogle)["redirect_uri"]);
+            Assert.Equal("https://roma.example/", Text(about, "issuer"));
+            Assert.Equal("https://roma.example/connect/token", Text(about, "token_endpoint"));
+        }
+    }
+
+    [Fact]
+    public async Task Forwarded_headers_are_ignored_by_default()
+    {
+        var client = Server.CreateClient(new() { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "other.example");
+
+        var reply = await client.GetAsync(AuthorizeUrl(), Cancel);
+
+        Assert.Equal(HttpStatusCode.BadRequest, reply.StatusCode);
+        Assert.Null(reply.Headers.Location);
+    }
+
     [Fact]
     public async Task Migrating_again_keeps_the_list_and_puts_the_owner_back()
     {

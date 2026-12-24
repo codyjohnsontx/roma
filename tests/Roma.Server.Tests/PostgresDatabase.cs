@@ -39,8 +39,11 @@ public abstract class PostgresDatabase : IAsyncLifetime
         };
         _database = database.ToString();
         _server = NewServer();
-        await Use(context => context.Database.MigrateAsync(Cancel));
+        await Prepare();
     }
+
+    /// <summary>Makes the database and its tables, before each test.</summary>
+    protected virtual Task Prepare() => Use(context => context.Database.MigrateAsync(Cancel));
 
     public async ValueTask DisposeAsync()
     {
@@ -53,7 +56,7 @@ public abstract class PostgresDatabase : IAsyncLifetime
     }
 
     /// <summary>Another server on the same database with the same settings, as after a restart.</summary>
-    protected WebApplicationFactory<Program> NewServer() => TestServer.Create(_database, Google);
+    protected WebApplicationFactory<Program> NewServer(params (string Name, string? Value)[] changes) => TestServer.Create(_database, Google, changes);
 
     /// <summary>Runs with a new context made by the server itself, so nothing is read back from memory.</summary>
     protected async Task Use(Func<ServerDbContext, Task> action)
