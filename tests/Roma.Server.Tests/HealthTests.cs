@@ -42,13 +42,4 @@ public class HealthTests
         var endpoint = Assert.Single(server.Services.GetRequiredService<EndpointDataSource>().Endpoints);
         Assert.Equal("/health", Assert.IsType<RouteEndpoint>(endpoint).RoutePattern.RawText);
     }
-
-    [Fact]
-    public void The_server_does_not_ship_SQLite()
-    {
-        var packages = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Roma.Server.Tests.deps.json"));
-
-        Assert.Contains("Npgsql", packages);
-        Assert.DoesNotContain("sqlite", packages, StringComparison.OrdinalIgnoreCase);
-    }
 }

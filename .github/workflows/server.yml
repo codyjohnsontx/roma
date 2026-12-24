@@ -56,6 +56,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(docker run --rm --entrypoint id roma-server -u)" != 0
+          files=$(docker run --rm --entrypoint find roma-server /app -type f -printf '%f\n')
+          grep -qx 'Roma\.Server\.dll' <<< "$files"
+          if grep -i sqlite <<< "$files"; then
+            echo "The image ships SQLite."
+            exit 1
+          fi
           docker run --detach --name roma-server --read-only --tmpfs /tmp --publish 127.0.0.1:8080:8080 roma-server
           trap 'docker logs roma-server; docker rm --force roma-server' EXIT
           curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health | tee health.json
