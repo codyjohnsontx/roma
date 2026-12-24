@@ -129,15 +129,15 @@ public sealed class LocalSyncStoreTests : TempDatabase
         store.Save();
         store.Sync.MarkRefused(Ana, store.Sync.NextPush()!.Rows[0]);
         Assert.True(store.Sync.HasRefused());
-        Assert.False(store.Sync.HasWaiting());
+        Assert.Null(store.Sync.NextPush());
 
         store.Sync.RetryRefused();
-        Assert.True(store.Sync.HasWaiting());
+        Assert.NotNull(store.Sync.NextPush());
         store.Sync.MarkRefused(Ana, store.Sync.NextPush()!.Rows[0]);
         store.Checklist.RenameSection(work.Id, "Office");
         store.Save();
 
-        Assert.Equal((true, false), (store.Sync.HasWaiting(), store.Sync.HasRefused()));
+        Assert.Equal((true, false), (store.Sync.NextPush() is not null, store.Sync.HasRefused()));
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class LocalSyncStoreTests : TempDatabase
         Assert.Equal(PullResult.Outdated, sync.ApplyPull(Ana, 0, page));
         Assert.Equal(PullResult.NothingNew, sync.ApplyPull(Ana, 7, page));
 
-        Assert.False(sync.HasWaiting());
+        Assert.Null(sync.NextPush());
         Assert.Equal(7, sync.GetAccount()!.Since);
         Assert.Equal("Work", Assert.Single(Load().Checklist.Sections).Name);
         Assert.Equal(7L, Sql("SELECT ServerVersion FROM Section WHERE Name = 'Work'"));
@@ -225,12 +225,26 @@ public sealed class LocalSyncStoreTests : TempDatabase
         store.Sync.ApplyPull(Ana, 0, Page(9,
             Section("Home", UtcNow),
             SyncRow.From(entry, entry.Id, false, fields, fields.ToDictionary(f => f.Key, _ => entry.DeviceId))));
-        Assert.False(store.Sync.HasWaiting());
+        Assert.Null(store.Sync.NextPush());
 
         store.Sync.StartOver(Ben, "ben@example.com");
 
         Assert.Equal(["Section", "Section"], Waiting(store.Sync));
         Assert.Equal((Ben, 0), (store.Sync.GetAccount()!.Id, store.Sync.GetAccount()!.Since));
+    }
+
+    [Fact]
+    public void The_time_of_the_last_sync_stays_with_its_account()
+    {
+        var sync = Load().Sync;
+        sync.Claim(Ana, null);
+        sync.SetSynced(Ana);
+
+        sync.StartOver(Ana, null);
+        Assert.Equal(UtcNow, sync.GetAccount()!.LastSyncedAtUtc);
+
+        sync.StartOver(Ben, null);
+        Assert.Null(sync.GetAccount()!.LastSyncedAtUtc);
     }
 
     [Fact]

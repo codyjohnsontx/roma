@@ -56,7 +56,6 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     private string? _message;
     private string? _progress;
     private string? _storeNote;
-    private bool _isChecking;
     private bool _canTryAgain;
 
     public AccountState State
@@ -89,7 +88,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
     }
 
-    /// <summary>The server's fixed id for the account, or null while nobody is signed in or the server has not been asked yet.</summary>
+    /// <summary>The server's fixed id for the account, or null while nobody is signed in or it is not known.</summary>
     public string? AccountId { get; private set; }
 
     /// <summary>Whether the last <see cref="GetAccessToken"/> that failed could not reach the server at all.</summary>
@@ -132,13 +131,6 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         private set => Set(ref _storeNote, value);
     }
 
-    /// <summary>True while the server is asked whether the sign-in still counts.</summary>
-    public bool IsChecking
-    {
-        get => _isChecking;
-        private set => Set(ref _isChecking, value);
-    }
-
     /// <summary>
     /// True when the day list shows a notice: while signing in, and when a sign-in failed or ended.
     /// Trouble while signed in is only in the menu, because the list works the same without the server.
@@ -172,6 +164,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
 
         if (saved is not null && IsSignedOut)
         {
+            AccountId = saved.AccountId;
             Email = saved.Email;
             State = AccountState.SignedIn;
             // Asking at each start also keeps the sign-in from running out, which it does after 14 unused days.
@@ -274,7 +267,6 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
                 return _accessToken;
             }
 
-            IsChecking = true;
             return await Refresh(signOuts);
         }
         catch (SignInException e)
@@ -290,7 +282,6 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
         finally
         {
-            IsChecking = false;
             _oneRefresh.Release();
         }
     }

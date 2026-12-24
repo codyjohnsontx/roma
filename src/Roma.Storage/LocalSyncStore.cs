@@ -34,7 +34,7 @@ public sealed class LocalSyncStore(RomaDatabase database)
 {
     private static readonly MethodInfo LoadTable = Generic(nameof(LoadRows));
     private static readonly MethodInfo MarkTable = Generic(nameof(MarkRows));
-    private static readonly MethodInfo AnyInTable = Generic(nameof(AnyRows));
+    private static readonly MethodInfo AnyRefusedInTable = Generic(nameof(AnyRefusedRows));
 
     /// <summary>The account the list belongs to, or null while it belongs to nobody.</summary>
     public SyncAccount? GetAccount() => Use(context => Account(context) is { } a ? new SyncAccount(a.AccountId, a.Email, a.Since, a.LastSyncedAtUtc) : null);
@@ -74,6 +74,10 @@ public sealed class LocalSyncStore(RomaDatabase database)
         {
             context.Add(account = new SyncAccountRow { AccountId = accountId });
         }
+        else if (account.AccountId != accountId)
+        {
+            account.LastSyncedAtUtc = null;
+        }
 
         account.AccountId = accountId;
         account.Email = email;
@@ -84,9 +88,8 @@ public sealed class LocalSyncStore(RomaDatabase database)
         return true;
     });
 
-    public bool HasWaiting() => Use(context => Any(context, SendState.Waiting));
-
-    public bool HasRefused() => Use(context => Any(context, SendState.Refused));
+    public bool HasRefused() => Use(context =>
+        SyncTable.All.Values.Any(table => (bool)AnyRefusedInTable.MakeGenericMethod(table.RowType).Invoke(this, [context, table])!));
 
     /// <summary>Puts the rows that the server refused back in the queue.</summary>
     public void RetryRefused() => Use(context =>
@@ -279,12 +282,9 @@ public sealed class LocalSyncStore(RomaDatabase database)
             .Where(r => from == null || EF.Property<SendState>(r, LocalColumns.SendState) == from)
             .ExecuteUpdate(set => set.SetProperty(r => EF.Property<SendState>(r, LocalColumns.SendState), to));
 
-    private bool Any(RomaDbContext context, SendState state) =>
-        SyncTable.All.Values.Any(table => (bool)AnyInTable.MakeGenericMethod(table.RowType).Invoke(this, [context, table, state])!);
-
-    private bool AnyRows<T>(RomaDbContext context, SyncTable table, SendState state)
+    private bool AnyRefusedRows<T>(RomaDbContext context, SyncTable table)
         where T : class =>
-        Own<T>(context, table).Any(r => EF.Property<SendState>(r, LocalColumns.SendState) == state);
+        Own<T>(context, table).Any(r => EF.Property<SendState>(r, LocalColumns.SendState) == SendState.Refused);
 
     private List<EntityEntry> Load(RomaDbContext context, SyncTable table, List<Guid>? ids) =>
         (List<EntityEntry>)LoadTable.MakeGenericMethod(table.RowType).Invoke(this, [context, table, ids])!;

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Roma.App.Sync;
 using Roma.Server;
 using Roma.Server.Tests;
 using Xunit;
@@ -21,6 +22,16 @@ public abstract class SyncTest : PostgresDatabase, IDisposable
         var computer = new Computer(Server, Google);
         _computers.Add(computer);
         return computer;
+    }
+
+    /// <summary>Opens the app a second time on a computer that is signed in, and waits for its first sync.</summary>
+    internal async Task<Computer> SecondCopy(Computer first)
+    {
+        var copy = new Computer(first);
+        // It closes before the first one, which deletes the database.
+        _computers.Insert(0, copy);
+        await copy.Until(() => copy.Sync.Status == SyncStatus.Synced);
+        return copy;
     }
 
     /// <summary>Two computers of the same person, signed in and synced, with a section "Work".</summary>
