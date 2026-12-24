@@ -12,7 +12,7 @@ public sealed class DayClock(TimeProvider time)
 
     public TimeProvider Time { get; } = time;
 
-    public DateOnly Today => TodayAt(Time.GetUtcNow());
+    public DateOnly Today => DayAt(Time.GetUtcNow());
 
     public DateTime UtcNow => Time.GetUtcNow().UtcDateTime;
 
@@ -35,18 +35,19 @@ public sealed class DayClock(TimeProvider time)
     }
 
     /// <summary>The moment tomorrow starts.</summary>
-    public DateTimeOffset NextDayStart() => DayStart(TodayAt(Time.GetUtcNow()).AddDays(1));
+    public DateTimeOffset NextDayStart() => DayStart(DayAt(Time.GetUtcNow()).AddDays(1));
 
     /// <summary>The time left until tomorrow starts, from one reading of the clock.</summary>
     public TimeSpan UntilNextDay()
     {
         var now = Time.GetUtcNow();
-        return DayStart(TodayAt(now).AddDays(1)) - now;
+        return DayStart(DayAt(now).AddDays(1)) - now;
     }
 
-    private DateOnly TodayAt(DateTimeOffset now)
+    /// <summary>The day that contains <paramref name="moment"/>.</summary>
+    public DateOnly DayAt(DateTimeOffset moment)
     {
-        var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Time.LocalTimeZone).DateTime);
-        return now >= DayStart(date) ? date : date.AddDays(-1);
+        var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, Time.LocalTimeZone).DateTime);
+        return moment >= DayStart(date) ? date : date.AddDays(-1);
     }
 }

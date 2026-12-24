@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Roma.Core.Timers;
 
 namespace Roma.Storage;
 
@@ -115,10 +116,26 @@ public sealed class RomaDatabase
     private Guid ReadOrMakeDeviceId()
     {
         using var context = CreateContext();
-        // One statement, so two copies of the app starting together agree on the id.
+        // Keeps the id from the first start. The migration lock is still held, so copies starting together agree on it.
         context.Database.ExecuteSql(
             $"INSERT OR IGNORE INTO LocalDevice (Key, DeviceId) VALUES ({LocalDevice.OnlyKey}, {Guid.NewGuid()})");
         return context.Set<LocalDevice>().AsNoTracking().Single().DeviceId;
+    }
+
+    /// <summary>
+    /// Saves all rows of a timer update in one transaction. If it throws, for example because another writer changed
+    /// one of the rows during the save, nothing was saved. The engine and its list are then ahead of the database,
+    /// so load the timer and the list again before trying again.
+    /// </summary>
+    public void Save(TimerUpdate update)
+    {
+        using var context = CreateContext();
+        foreach (var row in update.Rows)
+        {
+            context.Put(row);
+        }
+
+        context.SaveChanges();
     }
 }
 
