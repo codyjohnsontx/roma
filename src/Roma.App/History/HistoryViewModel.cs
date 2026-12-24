@@ -17,14 +17,16 @@ public sealed class HistoryViewModel : ObservableObject
     /// </summary>
     public const int MonthsPerPage = 3;
 
-    private readonly Checklist _checklist;
+    private readonly Func<Checklist> _checklist;
     private readonly Action _close;
     private List<PastMonth> _allMonths = [];
     private DateOnly? _firstDay;
     private DateOnly _today;
     private PastDayViewModel? _day;
 
-    internal HistoryViewModel(Checklist checklist, Action close)
+    /// <param name="checklist">Reads the checklist to show. It is asked each time, because a failed timer save replaces the checklist.</param>
+    /// <param name="close">Goes back to today's list.</param>
+    internal HistoryViewModel(Func<Checklist> checklist, Action close)
     {
         _checklist = checklist;
         _close = close;
@@ -58,7 +60,7 @@ public sealed class HistoryViewModel : ObservableObject
 
     /// <summary>Shows a past day's list, or the days to pick from when the day is not a past day.</summary>
     public void Open(DateOnly day) =>
-        Day = _firstDay is { } first && day >= first && day < _today ? new PastDayViewModel(_checklist.GetDay(day), _today) : null;
+        Day = _firstDay is { } first && day >= first && day < _today ? new PastDayViewModel(_checklist().GetDay(day), _today) : null;
 
     /// <summary>Goes back to the days to pick from.</summary>
     public void BackToDays() => Day = null;
@@ -69,13 +71,17 @@ public sealed class HistoryViewModel : ObservableObject
     /// <summary>Goes back to today's list.</summary>
     public void Close() => _close();
 
-    /// <summary>Reads the past days again, which changes them when a new day has started.</summary>
+    /// <summary>
+    /// Reads the past days again, which changes them when a new day has started and when a timer
+    /// that was started on an earlier day stops or finishes.
+    /// </summary>
     internal void Refresh()
     {
         Refreshing?.Invoke(this, EventArgs.Empty);
-        _today = _checklist.Today;
+        var checklist = _checklist();
+        _today = checklist.Today;
         var culture = CultureInfo.CurrentCulture;
-        var days = _checklist.GetPastDays();
+        var days = checklist.GetPastDays();
         _firstDay = days.Count == 0 ? null : days[^1].Day;
         _allMonths =
         [

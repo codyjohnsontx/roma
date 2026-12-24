@@ -7,7 +7,7 @@ namespace Roma.Core.Days;
 /// A day's list is computed from these rows, so a new day needs no job: asking for today after
 /// the day starts (<see cref="DayClock.DayStartsAt"/>) shows fresh routine items and carries
 /// unfinished one-off items over.
-/// Only today can be changed; past and future days are read-only. Sections are shared by every day.
+/// Only today can be changed by hand; past and future days are read-only. Sections are shared by every day.
 /// </summary>
 public sealed partial class Checklist
 {
@@ -168,16 +168,42 @@ public sealed partial class Checklist
     public void SetTimerSetup(DateOnly day, ItemKind kind, Guid itemId, TimerSetup? timerSetup)
     {
         CheckEditable(day);
+        SaveTimerSetup(day, kind, itemId, timerSetup);
+    }
+
+    /// <summary>Saves the setup of an item on <paramref name="day"/>, which the caller knows is today. Returns the changed row.</summary>
+    internal object SaveTimerSetup(DateOnly day, ItemKind kind, Guid itemId, TimerSetup? timerSetup)
+    {
         if (kind == ItemKind.Routine)
         {
             var item = VisibleRoutineItem(day, itemId);
-            _routineItems[_routineItems.IndexOf(item)] = item with { TimerSetup = timerSetup };
+            return _routineItems[_routineItems.IndexOf(item)] = item with { TimerSetup = timerSetup };
         }
-        else
+
+        var index = VisibleOneOffIndex(day, itemId);
+        return _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
+    }
+
+    /// <summary>
+    /// Checks an item off on <paramref name="day"/>, the day its timer was started on. That day can already be past
+    /// when the timer ran across the start of a day or Roma notices late; this is the only write to a past day.
+    /// Returns the changed row, or null when the item is already done or is not on that day any more.
+    /// </summary>
+    internal object? CheckOffFinished(DateOnly day, ItemKind kind, Guid itemId, DateTime finishedAtUtc)
+    {
+        if (kind == ItemKind.Routine)
         {
-            var index = VisibleOneOffIndex(day, itemId);
-            _oneOffItems[index] = _oneOffItems[index] with { TimerSetup = timerSetup };
+            var check = CheckFor(itemId, day);
+            if (check.IsDone || !_routineItems.Any(i => i.Id == itemId && IsRoutineVisible(i, day)))
+            {
+                return null;
+            }
+
+            return _routineChecks[check.Id] = check with { IsDone = true, DoneAtUtc = finishedAtUtc };
         }
+
+        var index = _oneOffItems.FindIndex(i => i.Id == itemId && i.DoneOn is null && i.ShowsOn(day));
+        return index < 0 ? null : _oneOffItems[index] = _oneOffItems[index] with { DoneOn = day };
     }
 
     private List<DayItem> ItemsOn(DateOnly day, Guid sectionId, bool withStreaks)

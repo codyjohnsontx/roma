@@ -14,6 +14,7 @@ public sealed class ItemViewModel : ObservableObject
     private string? _streakText;
     private string? _streakSpoken;
     private bool _isAskingDelete;
+    private bool _isTimed;
 
     internal ItemViewModel(DayListViewModel list, DayItem item)
     {
@@ -89,22 +90,40 @@ public sealed class ItemViewModel : ObservableObject
         internal set => Set(ref _isAskingDelete, value);
     }
 
+    /// <summary>This item's timer is running or paused, so the row shows a dot.</summary>
+    public bool IsTimed
+    {
+        get => _isTimed;
+        internal set
+        {
+            Set(ref _isTimed, value);
+            Changed(nameof(TagsText));
+        }
+    }
+
     /// <summary>The tags as one phrase for screen readers, or null when there are none.</summary>
     public string? TagsText
     {
         get
         {
-            string?[] tags = [IsEveryDay ? "every day" : null, CarriedText, SetupText, _streakSpoken];
+            string?[] tags = [IsEveryDay ? "every day" : null, CarriedText, SetupText, IsTimed ? "timer on" : null, _streakSpoken];
             var text = string.Join(", ", tags.Where(t => t is not null));
             return text.Length == 0 ? null : text;
         }
     }
 
+    public string TimerName => $"Timer for {Title}";
     public string DeleteName => $"Delete {Title}";
     public string DeleteQuestion => $"Remove \u201c{Title}\u201d from today only, or stop it repeating?";
     public string TodayOnlyName => $"Remove {Title} from today only";
     public string StopRepeatingName => $"Stop repeating {Title}";
     public string KeepName => $"Keep {Title}";
+
+    /// <summary>The saved timer setup the picker opens with, or null when the item has none.</summary>
+    internal TimerSetup? TimerSetup { get; private set; }
+
+    /// <summary>Opens the timer picker for this item.</summary>
+    public void OpenTimer() => _list.OpenPicker(this);
 
     /// <summary>Deletes a one-off item at once. A routine item asks first.</summary>
     public void Delete() => _list.Delete(this);
@@ -127,12 +146,14 @@ public sealed class ItemViewModel : ObservableObject
     {
         Title = item.Title;
         CarriedText = CarriedTag(item.CarriedDays, "carried from yesterday");
+        TimerSetup = item.TimerSetup;
         SetupText = item.TimerSetup?.Describe();
         StreakText = item.Streak?.Describe();
         StreakSpoken = item.Streak?.Say();
         _isDone = item.IsDone;
         Changed(nameof(IsDone));
         Changed(nameof(TagsText));
+        Changed(nameof(TimerName));
         Changed(nameof(DeleteName));
         Changed(nameof(DeleteQuestion));
         Changed(nameof(TodayOnlyName));

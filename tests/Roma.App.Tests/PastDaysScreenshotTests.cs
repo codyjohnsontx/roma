@@ -30,6 +30,24 @@ public sealed class PastDaysScreenshotTests : PastDaysTest
     [InlineData("Dark", 600, 720)]
     [InlineData("Light", 360, 400)]
     [InlineData("Dark", 360, 400)]
+    public void Today_with_a_timer_running(string theme, int width, int height)
+    {
+        SeedNineDays();
+        var screen = Start(theme, width, height);
+        screen.Click("Timer for Practice guitar");
+        screen.Click("Start the timer for Practice guitar");
+        Pass(screen, TimeSpan.FromSeconds(75));
+
+        // The row of the timed item has everything on: the dot, both tags and the streak with this week's time.
+        Assert.Equal("5 of 7 days, 2h 30m", screen.Streak("Practice guitar"));
+        AssertDrawn(screen, $"history-today-timer-{theme.ToLowerInvariant()}-{width}x{height}");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Light", 600, 720)]
+    [InlineData("Dark", 600, 720)]
+    [InlineData("Light", 360, 400)]
+    [InlineData("Dark", 360, 400)]
     [InlineData("Light", 1100, 800)]
     public void The_days_to_pick_from(string theme, int width, int height)
     {

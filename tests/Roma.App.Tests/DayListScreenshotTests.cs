@@ -85,7 +85,8 @@ public sealed class DayListScreenshotTests : ScreenTest
         return screen;
     }
 
-    private static void AssertDrawn(Screen screen, string name) => Screenshots.AssertDrawn(screen, Screenshots.Capture(screen, name));
+    private static void AssertDrawn(Screen screen, string name) =>
+        Screenshots.AssertDrawn(screen, screen.Shown<TextBlock>().Single(t => t.Name == "Date"), name);
 
     private void SeedFullDay()
     {

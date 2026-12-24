@@ -344,6 +344,42 @@ public class SyncedRowTests : TempDatabase
     }
 
     [Fact]
+    public void A_stale_save_fails_even_when_the_clock_has_not_moved()
+    {
+        var database = Open();
+        Put(database, Work);
+        using var stale = database.CreateContext();
+        stale.Put(Work with { Name = "Garden" });
+        Put(database, Work with { Name = "Home" });
+
+        Assert.Throws<DbUpdateConcurrencyException>(() => stale.SaveChanges());
+
+        Assert.Equal("Home", Column<string>(database, Work, "Name"));
+        Assert.Equal(DateTimeKind.Utc, FieldClock(database, Work)["Name"].Kind);
+    }
+
+    [Fact]
+    public void Changing_a_row_and_then_removing_it_records_both()
+    {
+        var database = Open();
+        Put(database, Work);
+        Clock.Advance(TimeSpan.FromHours(1));
+
+        using (var context = database.CreateContext())
+        {
+            var stored = context.Sections.Single();
+            context.Put(Work with { Name = "Home" });
+            context.Remove(stored);
+            context.SaveChanges();
+        }
+
+        Assert.Equal("Home", Column<string>(database, Work, "Name"));
+        Assert.True(Column<bool>(database, Work, SyncColumns.IsDeleted));
+        Assert.Equal(UtcNow, FieldClock(database, Work)["Name"]);
+        Assert.Equal(UtcNow, FieldClock(database, Work)[SyncColumns.IsDeleted]);
+    }
+
+    [Fact]
     public async Task Saving_asynchronously_stamps_too()
     {
         var database = Open();
