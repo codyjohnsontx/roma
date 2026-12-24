@@ -478,7 +478,7 @@ public sealed class AccountTests
         var account = NewAccount(page => browser(page));
         await account.SignIn();
         var screen = new HeldThread();
-        var late = screen.Begin(account.SignOut);
+        var late = screen.Begin(account.SignOut, _store);
         await Until(() => screen.IsWaiting);
         await account.SignOut();
         browser = _ => Task.FromResult(true);
@@ -670,7 +670,7 @@ public sealed class AccountTests
         _store.CannotRead = true;
         var account = NewAccount();
         var screen = new HeldThread();
-        var starting = screen.Begin(account.Start);
+        var starting = screen.Begin(account.Start, _store);
 
         // The keyring has refused, and the start has not heard of it yet.
         await Until(() => screen.IsWaiting);
@@ -699,16 +699,20 @@ public sealed class AccountTests
 
         public override void Post(SendOrPostCallback d, object? state) => _waiting.Enqueue((d, state));
 
-        public Task Begin(Func<Task> work)
+        /// <summary>Begins the work. The store answers only after that, so the work always has to come back to this thread.</summary>
+        public Task Begin(Func<Task> work, FakeTokenStore store)
         {
             var before = Current;
             SetSynchronizationContext(this);
+            var hold = store.HoldRead = new ManualResetEventSlim();
             try
             {
                 return work();
             }
             finally
             {
+                store.HoldRead = null;
+                hold.Set();
                 SetSynchronizationContext(before);
             }
         }
