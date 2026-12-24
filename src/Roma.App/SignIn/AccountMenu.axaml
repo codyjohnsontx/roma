@@ -26,7 +26,7 @@
             <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}">
               <TextBlock Name="Message" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding !IsChecking}"
                          AutomationProperties.LiveSetting="Polite" />
-              <Button Name="TryAgain" Click="OnTryAgain" Content="Try again" HorizontalAlignment="Stretch" />
+              <Button Name="TryAgain" Click="OnTryAgain" Content="Try again" HorizontalAlignment="Stretch" IsVisible="{Binding CanTryAgain}" />
             </StackPanel>
             <Button Name="SignOut" Click="OnSignOut" Content="Sign out" HorizontalAlignment="Stretch" />
           </StackPanel>

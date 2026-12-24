@@ -16,13 +16,18 @@ internal sealed class LoopbackListener : IDisposable
     // Browsers open spare connections and leave them silent.
     private static readonly TimeSpan RequestTime = TimeSpan.FromSeconds(10);
 
+    private static readonly TimeSpan AcceptRetry = TimeSpan.FromMilliseconds(50);
+
     // HttpListener cannot pick a free port by itself, so the little HTTP that is needed is done here.
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly Func<TcpListener, CancellationToken, ValueTask<TcpClient>> _accept;
     private readonly TaskCompletionSource<string?> _code = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <param name="accept">Takes the next connection. Tests use it to make that fail.</param>
     /// <exception cref="SocketException">This computer gave no port.</exception>
-    public LoopbackListener()
+    public LoopbackListener(Func<TcpListener, CancellationToken, ValueTask<TcpClient>>? accept = null)
     {
+        _accept = accept ?? ((listener, stop) => listener.AcceptTcpClientAsync(stop));
         _listener.Start();
         Address = new Uri($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/");
     }
@@ -62,10 +67,18 @@ internal sealed class LoopbackListener : IDisposable
         {
             while (true)
             {
-                _ = Answer(await _listener.AcceptTcpClientAsync(stop), state, stop);
+                try
+                {
+                    _ = Answer(await _accept(_listener, stop), state, stop);
+                }
+                catch (SocketException)
+                {
+                    // That connection was reset before it was taken. The pause keeps an error that stays from filling a core.
+                    await Task.Delay(AcceptRetry, stop);
+                }
             }
         }
-        catch (Exception e) when (e is OperationCanceledException or SocketException or ObjectDisposedException)
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
         {
             // The wait is over.
         }

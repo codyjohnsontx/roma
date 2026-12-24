@@ -101,6 +101,23 @@ public sealed class LoopbackListenerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_connection_that_is_reset_before_it_is_taken_does_not_end_the_wait()
+    {
+        var resets = 2;
+        using var listener = new LoopbackListener((real, stop) => resets-- > 0
+            ? ValueTask.FromException<TcpClient>(new SocketException((int)SocketError.ConnectionReset))
+            : real.AcceptTcpClientAsync(stop));
+        var waiting = listener.WaitForCode("the-state", TimeSpan.FromSeconds(10), TimeProvider.System, Stop);
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        using var reply = await _browser.GetAsync(new Uri(listener.Address, "/?code=right&state=the-state"), limit.Token);
+
+        Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        Assert.Equal("right", await waiting);
+    }
+
+    [Fact]
     public async Task A_request_that_arrives_in_pieces_is_read_whole()
     {
         var waiting = Wait();

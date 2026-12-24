@@ -32,7 +32,10 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
 
     private readonly SemaphoreSlim _oneRefresh = new(1);
     private readonly Lock _storeUse = new();
+    private readonly ITokenStore _systemStore = store;
+    // The one in use: the system's, or one in memory once that has failed.
     private ITokenStore _store = store;
+    private int _signOuts;
     private CancellationTokenSource? _signIn;
     private string? _accessToken;
     private DateTimeOffset _accessTokenEnd;
@@ -42,6 +45,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     private string? _progress;
     private string? _storeNote;
     private bool _isChecking;
+    private bool _canTryAgain;
 
     public AccountState State
     {
@@ -81,6 +85,13 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             Set(ref _message, value);
             Changed(nameof(HasNotice));
         }
+    }
+
+    /// <summary>While signed in: whether <see cref="Message"/> is about trouble that asking the server again can solve.</summary>
+    public bool CanTryAgain
+    {
+        get => _canTryAgain;
+        private set => Set(ref _canTryAgain, value);
     }
 
     /// <summary>What a sign-in is waiting for.</summary>
@@ -124,7 +135,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         SavedSignIn? saved;
         try
         {
-            saved = await UseStore(Read);
+            saved = await UseStore(() => Read(_store));
         }
         catch (TokenStoreException)
         {
@@ -168,7 +179,17 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             Progress = "Finishing the sign-in. The server can take a minute to wake up.";
             var tokens = await server.Exchange(code, verifier, listener.Address, cancel.Token);
             var signIn = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email);
-            await UseStore(() => Write(signIn));
+            await UseStore(() =>
+            {
+                if (_store == _systemStore)
+                {
+                    Write(signIn);
+                }
+                else
+                {
+                    KeepInMemory(signIn);
+                }
+            });
             Use(tokens, signIn);
             State = AccountState.SignedIn;
         }
@@ -227,6 +248,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             if (IsSignedIn)
             {
                 Message = $"{e.Message} Your list still works on this computer.";
+                CanTryAgain = true;
             }
 
             return null;
@@ -247,14 +269,21 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
 
         SavedSignIn? saved = null;
+        SavedSignIn? left = null;
         var isCleared = true;
+        var isSystemStoreClean = true;
         try
         {
             // One step, so that a refresh which is ending cannot put a newer token in between.
             await UseStore(() =>
             {
-                saved = Read();
+                _signOuts++;
+                saved = Read(_store);
                 _store.Clear();
+                if (_store != _systemStore)
+                {
+                    isSystemStoreClean = TryClearSystemStore(out left);
+                }
             });
             End(null);
         }
@@ -264,6 +293,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
 
         var isRevoked = saved is not null && await TryRevoke(saved.RefreshToken);
+        var isLeftRevoked = left is not null && await TryRevoke(left.RefreshToken);
         if (!isCleared)
         {
             if (isRevoked)
@@ -273,10 +303,15 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             }
             else
             {
-                Message = "Roma could not remove the sign-in from this computer's password storage (keyring), so you are still signed in. Try again.";
+                Message = "Roma could not remove the sign-in from this computer's password storage (keyring), so you are still signed in. Press Sign out to try once more.";
+                CanTryAgain = false;
             }
         }
-        else if (saved is not null && !isRevoked && IsSignedOut)
+        else if (!isSystemStoreClean && !isLeftRevoked && IsSignedOut)
+        {
+            Message = "You are signed out until you close Roma. Roma could not clear this computer's password storage (keyring). If an earlier sign-in is still in there, the next start uses it, and you can press Sign out then.";
+        }
+        else if (((saved is not null && !isRevoked) || (left is not null && !isLeftRevoked)) && IsSignedOut)
         {
             Message = "You are signed out on this computer. Roma could not tell the server, which ends this sign-in by itself within 14 days.";
         }
@@ -284,9 +319,10 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
 
     private async Task<string?> Refresh()
     {
+        var signOuts = _signOuts;
         using var held = await LockStore();
         // Another copy of Roma may have refreshed, signed out or signed in again since this one last looked.
-        if (await UseStore(Read) is not { } saved)
+        if (await UseStore(() => Read(_store)) is not { } saved)
         {
             End(null);
             return null;
@@ -301,7 +337,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         {
             try
             {
-                if (!await UseStore(() => Replace(saved, null)))
+                if (!await UseStore(() => Replace(saved, null, signOuts)))
                 {
                     return null;
                 }
@@ -316,7 +352,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
 
         var next = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email ?? saved.Email);
-        if (!await UseStore(() => Replace(saved, next)))
+        if (!await UseStore(() => Replace(saved, next, signOuts)))
         {
             // Signed out while the server was answering, so the new token must not outlive that.
             await TryRevoke(tokens.RefreshToken);
@@ -404,14 +440,14 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         return true;
     });
 
-    // The three below run inside UseStore.
+    // The methods below run inside UseStore.
 
-    private SavedSignIn? Read()
+    private SavedSignIn? Read(ITokenStore from)
     {
         try
         {
             // A token is only for the server that gave it.
-            return _store.Read() is { } text && JsonSerializer.Deserialize<SavedSignIn>(text) is { } saved && saved.Server == server.Address ? saved : null;
+            return from.Read() is { } text && JsonSerializer.Deserialize<SavedSignIn>(text) is { } saved && saved.Server == server.Address ? saved : null;
         }
         catch (JsonException)
         {
@@ -421,34 +457,74 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
 
     private void Write(SavedSignIn signIn)
     {
-        var text = JsonSerializer.Serialize(signIn);
         try
         {
-            _store.Write(text);
+            _store.Write(JsonSerializer.Serialize(signIn));
         }
         catch (TokenStoreException)
         {
-            try
-            {
-                // The token that is still in there has been used, and the server ends a sign-in whose token comes twice.
-                _store.Clear();
-            }
-            catch (TokenStoreException)
-            {
-                // Then the next start asks for a new sign-in.
-            }
-
-            _store = new MemoryTokenStore();
-            _store.Write(text);
+            KeepInMemory(signIn);
         }
     }
 
-    /// <summary>Puts <paramref name="next"/> in the place of <paramref name="expected"/>. False if that is no longer there.</summary>
-    private bool Replace(SavedSignIn expected, SavedSignIn? next)
+    private void KeepInMemory(SavedSignIn signIn)
     {
-        if (Read() != expected)
+        // A token that is still in there has been used or is from an earlier sign-in, and the server ends a sign-in
+        // whose token comes twice. If it cannot be cleared now, signing out tries again.
+        TryClearSystemStore(out _);
+        _store = new MemoryTokenStore();
+        _store.Write(JsonSerializer.Serialize(signIn));
+    }
+
+    /// <summary>False if a sign-in may still be in the system's store. <paramref name="held"/> is what could be read there.</summary>
+    private bool TryClearSystemStore(out SavedSignIn? held)
+    {
+        held = null;
+        var isClean = false;
+        try
+        {
+            held = Read(_systemStore);
+            isClean = held is null;
+        }
+        catch (TokenStoreException)
+        {
+            // It may still be possible to clear it.
+        }
+
+        try
+        {
+            _systemStore.Clear();
+            return true;
+        }
+        catch (TokenStoreException)
+        {
+            return isClean;
+        }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="next"/> in the place of <paramref name="expected"/>. False if that is no longer there or
+    /// the person has signed out since there were <paramref name="signOuts"/>.
+    /// </summary>
+    private bool Replace(SavedSignIn expected, SavedSignIn? next, int signOuts)
+    {
+        if (_signOuts != signOuts)
         {
             return false;
+        }
+
+        try
+        {
+            if (Read(_store) != expected)
+            {
+                return false;
+            }
+        }
+        catch (TokenStoreException) when (next is not null)
+        {
+            // The old token has been used, so dropping the new one would end the sign-in.
+            KeepInMemory(next);
+            return true;
         }
 
         if (next is null)

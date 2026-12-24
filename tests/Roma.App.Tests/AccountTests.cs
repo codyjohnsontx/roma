@@ -411,11 +411,171 @@ public sealed class AccountTests
 
         await account.SignOut();
         Assert.True(account.IsSignedIn);
-        Assert.Contains("you are still signed in", account.Message);
+        Assert.Contains("you are still signed in. Press Sign out", account.Message);
+        Assert.False(account.CanTryAgain);
 
         _server.Offline.Clear();
         await account.SignOut();
         Assert.True(account.IsSignedOut);
+        Assert.Null(_server.RefreshToken);
+    }
+
+    /// <summary>A refresh whose answer the server holds back until <see cref="FakeServer.Hold"/> is released.</summary>
+    private async Task<Task<string?>> HeldRefresh(Account account)
+    {
+        AccessTokenRunsOut();
+        _server.Hold = new TaskCompletionSource();
+        var refreshing = account.GetAccessToken();
+        await Until(() => _server.Requests.Count(r => r == "/connect/token") == 2);
+        return refreshing;
+    }
+
+    [Fact]
+    public async Task A_keyring_that_locks_during_a_refresh_does_not_lose_the_new_token()
+    {
+        var account = await SignedIn();
+        var refreshing = await HeldRefresh(account);
+
+        _store.CannotRead = true;
+        _server.Hold!.SetResult();
+
+        Assert.NotNull(await refreshing);
+        Assert.Null(account.Message);
+        Assert.Contains("only until you close Roma", account.StoreNote);
+        Assert.Null(_store.Text);
+        AccessTokenRunsOut();
+        Assert.NotNull(await account.GetAccessToken());
+    }
+
+    [Fact]
+    public async Task Signing_out_during_a_refresh_wins_when_the_keyring_locks_after_it()
+    {
+        var account = await SignedIn();
+        var refreshing = await HeldRefresh(account);
+
+        await account.SignOut();
+        _server.RestoreAfterRevoke();
+        _store.CannotRead = true;
+        _server.Hold!.SetResult();
+
+        Assert.Null(await refreshing);
+        Assert.True(account.IsSignedOut);
+        Assert.Null(account.Message);
+        Assert.Null(account.StoreNote);
+        Assert.Null(_store.Text);
+        Assert.Null(_server.RefreshToken);
+    }
+
+    [Fact]
+    public async Task Signing_out_during_a_refresh_wins_when_the_keyring_cannot_be_cleared()
+    {
+        var account = await SignedIn();
+        var saved = _store.Text;
+        var refreshing = await HeldRefresh(account);
+
+        _store.CannotClear = true;
+        await account.SignOut();
+        Assert.True(account.IsSignedOut);
+        _server.RestoreAfterRevoke();
+        _server.Hold!.SetResult();
+
+        Assert.Null(await refreshing);
+        Assert.True(account.IsSignedOut);
+        Assert.Null(account.Email);
+        Assert.Equal(saved, _store.Text);
+        Assert.Null(_server.RefreshToken);
+    }
+
+    /// <summary>Signed in for this run only, with an earlier sign-in in a keyring that was locked at the start.</summary>
+    private async Task<(Account Account, string Earlier)> SignedInOverALockedKeyring()
+    {
+        await SignedIn();
+        var earlier = _server.RefreshToken!;
+        _store.CannotRead = _store.CannotClear = true;
+        var account = await Restarted();
+        await account.SignIn();
+        Assert.True(account.IsSignedIn, account.Message);
+        Assert.Contains(earlier, _store.Text);
+        return (account, earlier);
+    }
+
+    [Fact]
+    public async Task Signing_in_after_the_keyring_was_locked_clears_the_earlier_sign_in()
+    {
+        await SignedIn();
+        _store.CannotRead = true;
+        var account = await Restarted();
+        Assert.NotNull(_store.Text);
+        _store.CannotRead = false;
+
+        await account.SignIn();
+
+        Assert.True(account.IsSignedIn);
+        Assert.Null(_store.Text);
+    }
+
+    [Fact]
+    public async Task Signing_out_after_the_keyring_was_locked_ends_the_earlier_sign_in_too()
+    {
+        var (account, earlier) = await SignedInOverALockedKeyring();
+        var current = _server.RefreshToken!;
+        _store.CannotRead = _store.CannotClear = false;
+
+        await account.SignOut();
+
+        Assert.True(account.IsSignedOut);
+        Assert.Null(account.Message);
+        Assert.Null(_store.Text);
+        Assert.Equal([current, earlier], _server.Revoked);
+        Assert.True((await Restarted()).IsSignedOut);
+    }
+
+    [Fact]
+    public async Task Signing_out_with_the_keyring_still_locked_does_not_call_this_computer_clean()
+    {
+        var (account, _) = await SignedInOverALockedKeyring();
+
+        await account.SignOut();
+
+        Assert.True(account.IsSignedOut);
+        Assert.Null(_server.RefreshToken);
+        Assert.Contains("could not clear this computer's password storage", account.Message);
+        Assert.DoesNotContain("signed out on this computer", account.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_earlier_sign_in_that_can_only_be_read_is_ended_on_the_server(bool offline)
+    {
+        var (account, earlier) = await SignedInOverALockedKeyring();
+        _store.CannotRead = false;
+        if (offline)
+        {
+            _server.Offline.Add("*");
+        }
+
+        await account.SignOut();
+
+        Assert.True(account.IsSignedOut);
+        Assert.Equal(!offline, _server.Revoked.Contains(earlier));
+        Assert.Equal(offline, account.Message?.Contains("could not clear this computer's password storage", StringComparison.Ordinal) ?? false);
+    }
+
+    [Fact]
+    public async Task A_used_token_the_keyring_kept_is_cleared_when_signing_out()
+    {
+        var account = await SignedIn();
+        AccessTokenRunsOut();
+        _store.CannotWrite = _store.CannotClear = true;
+        Assert.NotNull(await account.GetAccessToken());
+        Assert.NotNull(_store.Text);
+        _store.CannotClear = false;
+
+        await account.SignOut();
+
+        Assert.Null(account.Message);
+        Assert.Null(_store.Text);
         Assert.Null(_server.RefreshToken);
     }
 

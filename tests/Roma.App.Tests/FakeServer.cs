@@ -49,6 +49,9 @@ internal sealed class FakeServer : HttpMessageHandler
 
     public int Refreshes { get; private set; }
 
+    /// <summary>Every token the app asked to end.</summary>
+    public List<string> Revoked { get; } = [];
+
     /// <summary>Checks the page the app opens and returns where the server would send the browser next.</summary>
     public Uri Approve(Uri page)
     {
@@ -134,6 +137,7 @@ internal sealed class FakeServer : HttpMessageHandler
     private (HttpStatusCode Status, string Body) Revoke(string? client, string token)
     {
         Assert.Equal("roma-desktop", client);
+        Revoked.Add(token);
         if (token == RefreshToken)
         {
             RefreshToken = null;

@@ -179,6 +179,32 @@ public sealed class AccountScreenTests : ScreenTest
     }
 
     [AvaloniaFact]
+    public async Task A_sign_out_that_failed_is_tried_again_with_sign_out()
+    {
+        var screen = await SignedIn();
+        _store.CannotClear = true;
+        _server.Offline.Add("*");
+        screen.Click(SignedInMenu);
+        screen.Click("Sign out");
+        await Until(screen, () => _account!.Message is not null);
+
+        Assert.Contains(screen.Texts, t => t.Contains("Press Sign out", StringComparison.Ordinal));
+        Assert.False(screen.Has<Button>("Try again"));
+
+        // Opened with the keyboard, the menu starts at the button that is there.
+        screen.Press(PhysicalKey.Escape);
+        screen.Find<Button>(SignedInMenu).Focus(NavigationMethod.Tab);
+        screen.Press(PhysicalKey.Enter);
+        Assert.Equal("Sign out", screen.FocusedName);
+
+        _store.CannotClear = false;
+        _server.Offline.Clear();
+        screen.Press(PhysicalKey.Enter);
+        await Until(screen, () => _account!.IsSignedOut);
+        Assert.Null(_store.Text);
+    }
+
+    [AvaloniaFact]
     public async Task A_sign_in_the_server_ended_asks_for_a_new_one_in_the_list_without_taking_the_focus()
     {
         await SignedIn();

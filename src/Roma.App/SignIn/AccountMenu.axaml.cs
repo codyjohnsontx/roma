@@ -41,7 +41,7 @@ public partial class AccountMenu : UserControl
         // The menu focuses its first button by itself, but without the ring that shows a keyboard user where they are.
         if (Open.Classes.Contains(":focus-visible"))
         {
-            Dispatcher.UIThread.Post(() => (_account!.IsSignedOut ? SignIn : Message.IsEffectivelyVisible ? TryAgain : SignOut).Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.Post(() => (_account!.IsSignedOut ? SignIn : Message.IsEffectivelyVisible && _account.CanTryAgain ? TryAgain : SignOut).Focus(NavigationMethod.Tab));
         }
     }
 
