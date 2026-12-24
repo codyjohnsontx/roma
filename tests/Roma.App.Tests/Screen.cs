@@ -61,7 +61,7 @@ internal sealed class Screen(Window window)
     public string PastDate => Named<TextBlock>("PastDate").Text!;
     public string PastProgress => Named<TextBlock>("PastProgress").Text!;
 
-    /// <summary>The past days to pick from, top to bottom, as shown: "Monday, December 21 | 2 of 4 done · 1h 50m".</summary>
+    /// <summary>The past days to pick from, top to bottom, as shown: "Monday, December 21 | 2 of 4 done · 1h 50m logged".</summary>
     public IReadOnlyList<string> PastDays
     {
         get
