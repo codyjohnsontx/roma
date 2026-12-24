@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:days="using:Roma.App.Days"
+             xmlns:signin="using:Roma.App.SignIn"
              x:Class="Roma.App.Days.DayListView"
              x:DataType="days:DayListViewModel">
   <DockPanel>
@@ -14,10 +15,14 @@
                   Margin="{DynamicResource RomaPagePadding}"
                   Spacing="{DynamicResource RomaSectionGap}">
 
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource RomaGap}">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource RomaGap}">
           <TextBlock Name="Date" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="1" />
           <TextBlock Grid.Column="1" Name="Progress" Classes="muted" Text="{Binding ProgressText}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
+          <signin:AccountMenu Grid.Column="2" Name="AccountMenu" VerticalAlignment="Bottom" Margin="0,0,0,-3" DataContext="{Binding Account}"
+                              IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" />
         </Grid>
+
+        <signin:AccountNotice Name="AccountNotice" DataContext="{Binding Account}" IsVisible="{Binding HasNotice, FallbackValue=False}" />
 
         <ItemsControl Name="SectionList" ItemsSource="{Binding Sections}" IsVisible="{Binding !!Sections.Count}">
           <ItemsControl.ItemsPanel>

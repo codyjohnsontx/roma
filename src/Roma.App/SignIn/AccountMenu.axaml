@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:signin="using:Roma.App.SignIn"
+             x:Class="Roma.App.SignIn.AccountMenu"
+             x:DataType="signin:Account">
+  <Button Name="Open" Classes="quiet icon" AutomationProperties.Name="{Binding MenuName}" ToolTip.Tip="Account">
+    <Button.Flyout>
+      <Flyout Placement="BottomEdgeAlignedRight" FlyoutPresenterClasses="menu" Opened="OnOpened">
+        <StackPanel Name="Menu" Width="{DynamicResource RomaMenuWidth}" Spacing="{DynamicResource RomaGap}">
+
+          <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding IsSignedOut}">
+            <TextBlock Text="You are not signed in. Roma works without an account and keeps your list on this computer." TextWrapping="Wrap" />
+            <Button Name="SignIn" Click="OnSignIn" Content="Sign in with Google" HorizontalAlignment="Stretch" />
+          </StackPanel>
+
+          <TextBlock IsVisible="{Binding IsSigningIn}" Text="{Binding Progress}" TextWrapping="Wrap" />
+
+          <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding IsSignedIn}">
+            <StackPanel>
+              <TextBlock Text="Signed in" Classes="muted" />
+              <TextBlock Name="Email" Text="{Binding Email}" FontWeight="{DynamicResource RomaStrongWeight}" TextWrapping="Wrap"
+                         IsVisible="{Binding Email, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            </StackPanel>
+            <TextBlock Text="Checking with the server. It can take a minute to wake up." Classes="muted" TextWrapping="Wrap"
+                       IsVisible="{Binding IsChecking}" AutomationProperties.LiveSetting="Polite" />
+            <StackPanel Spacing="{DynamicResource RomaGap}" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Name="Message" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding !IsChecking}"
+                         AutomationProperties.LiveSetting="Polite" />
+              <Button Name="TryAgain" Click="OnTryAgain" Content="Try again" HorizontalAlignment="Stretch" IsVisible="{Binding CanTryAgain}" />
+            </StackPanel>
+            <Button Name="SignOut" Click="OnSignOut" Content="Sign out" HorizontalAlignment="Stretch" />
+          </StackPanel>
+
+          <TextBlock Name="StoreNote" Text="{Binding StoreNote}" Classes="muted" TextWrapping="Wrap"
+                     IsVisible="{Binding StoreNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </StackPanel>
+      </Flyout>
+    </Button.Flyout>
+    <Path Classes="icon" Data="{DynamicResource RomaAccountIcon}" />
+  </Button>
+</UserControl>
