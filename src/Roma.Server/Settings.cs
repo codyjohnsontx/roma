@@ -1,0 +1,80 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Roma.Server;
+
+/// <summary>
+/// The server's settings, read from the environment. In a variable name <c>:</c> is written <c>__</c>.
+/// Messages name a setting and never show its value.
+/// </summary>
+public static class Settings
+{
+    public const string Database = "ConnectionStrings:Roma";
+    public const string GoogleClientId = "Google:ClientId";
+    public const string GoogleClientSecret = "Google:ClientSecret";
+    public const string OwnerEmail = "OwnerEmail";
+    public const string SigningKey = "SigningKey";
+    public const string EncryptionKey = "EncryptionKey";
+
+    /// <summary>AllowList (the default) or Open.</summary>
+    public const string SignUpMode = "SignUpMode";
+
+    private static readonly string[] Required = [Database, GoogleClientId, GoogleClientSecret, OwnerEmail, SigningKey, EncryptionKey];
+
+    /// <summary>Throws a message that names every missing setting, or the first one that cannot be used.</summary>
+    public static void Check(IConfiguration configuration)
+    {
+        var missing = Required.Where(name => string.IsNullOrWhiteSpace(configuration[name])).ToList();
+        if (missing.Count > 0)
+        {
+            throw Missing(missing);
+        }
+
+        ReadSigningKey(configuration);
+        ReadEncryptionKey(configuration);
+        if (!IsOpen(configuration) && configuration[SignUpMode] is { Length: > 0 } mode && !Is(mode, "AllowList"))
+        {
+            throw new InvalidOperationException($"{SignUpMode} must be AllowList or Open.");
+        }
+    }
+
+    public static string Get(IConfiguration configuration, string name) =>
+        configuration[name] is { } value && !string.IsNullOrWhiteSpace(value) ? value : throw Missing([name]);
+
+    /// <summary>Anything but Open means the allow list.</summary>
+    public static bool IsOpen(IConfiguration configuration) => Is(configuration[SignUpMode], "Open");
+
+    public static RsaSecurityKey ReadSigningKey(IConfiguration configuration)
+    {
+        var rsa = RSA.Create();
+        try
+        {
+            // OpenSSL versions differ in which private key layout they write, and the PEM label says which one it is.
+            rsa.ImportFromPem(Encoding.ASCII.GetString(Convert.FromBase64String(Get(configuration, SigningKey))));
+            // Fails if the file held only a public key.
+            rsa.ExportParameters(includePrivateParameters: true);
+        }
+        catch (Exception error) when (error is FormatException or ArgumentException or CryptographicException)
+        {
+            throw new InvalidOperationException($"{SigningKey} must be an RSA private key in PEM form, written in base64.");
+        }
+
+        return rsa.KeySize >= 2048
+            ? new RsaSecurityKey(rsa)
+            : throw new InvalidOperationException($"{SigningKey} must be an RSA key of at least 2048 bits.");
+    }
+
+    public static SymmetricSecurityKey ReadEncryptionKey(IConfiguration configuration)
+    {
+        var key = new byte[32];
+        return Convert.TryFromBase64String(Get(configuration, EncryptionKey), key, out var length) && length == key.Length
+            ? new SymmetricSecurityKey(key)
+            : throw new InvalidOperationException($"{EncryptionKey} must be 32 random bytes, written in base64.");
+    }
+
+    private static bool Is(string? value, string expected) => string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
+
+    private static InvalidOperationException Missing(IEnumerable<string> names) =>
+        new($"Roma.Server needs these environment variables: {string.Join(", ", names.Select(n => n.Replace(":", "__")))}. README.md describes them.");
+}

@@ -92,7 +92,8 @@ public sealed class AccountScreenTests : ScreenTest
         BrowserNeverComesBack();
         var screen = Start();
 
-        // The account button comes first, before the list.
+        // The account button comes after Past days, before the list.
+        screen.Press(PhysicalKey.Tab);
         screen.Press(PhysicalKey.Tab);
         Assert.Equal(SignedOutMenu, screen.FocusedName);
         screen.Press(PhysicalKey.Enter);
@@ -254,6 +255,7 @@ public sealed class AccountScreenTests : ScreenTest
         BrowserNeverComesBack();
         var screen = Start(width, height);
         Draw("closed");
+        screen.Press(PhysicalKey.Tab);
         screen.Press(PhysicalKey.Tab);
         screen.Press(PhysicalKey.Enter);
         Draw("signed-out");

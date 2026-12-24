@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Roma.Core.Days;
 using Roma.Core.Timers;
+using Roma.Data;
 using Xunit;
 
 namespace Roma.Storage.Tests;

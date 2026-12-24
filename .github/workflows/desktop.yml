@@ -31,6 +31,14 @@ jobs:
       - run: dotnet test Roma.slnx -c Release --no-build
       - name: Publish the Linux app
         run: dotnet publish src/Roma.Desktop/Roma.Desktop.csproj -c Release -r linux-x64 --self-contained -o artifacts/Roma-linux-x64
+      - name: Check that the app does not ship the Postgres driver
+        run: |
+          set -euo pipefail
+          driver=$(find artifacts/Roma-linux-x64 -type f -iname '*npgsql*')
+          if [ -n "$driver" ]; then
+            echo "The app ships the Postgres driver: $driver"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: Roma-linux-x64

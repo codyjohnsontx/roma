@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Platform-free code: the day model and rules, and the timer engine. Sync lands here in a later PR. -->
+  <!-- Platform-free code: the day model and rules, the timer engine, and how synced rows merge. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
