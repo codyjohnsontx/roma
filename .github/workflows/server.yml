@@ -52,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build -t roma-server .
-      - name: Start the image with no settings and check it
+      - name: Start the image with throwaway settings and check it
         run: |
           set -euo pipefail
           test "$(docker run --rm --entrypoint id roma-server -u)" != 0
@@ -62,8 +62,23 @@ jobs:
             echo "The image ships SQLite."
             exit 1
           fi
-          docker run --detach --name roma-server --read-only --tmpfs /tmp --publish 127.0.0.1:8080:8080 roma-server
+          if docker run --rm roma-server 2> missing.log; then
+            echo "The image started without its settings."
+            exit 1
+          fi
+          grep 'needs these environment variables: ConnectionStrings__Roma, Google__ClientId, Google__ClientSecret, OwnerEmail, SigningKey, EncryptionKey\.' missing.log
+          # Nothing listens at the database address, and /health must answer all the same.
+          docker run --detach --name roma-server --read-only --tmpfs /tmp --publish 127.0.0.1:8080:8080 \
+            --env ASPNETCORE_FORWARDEDHEADERS_ENABLED=true \
+            --env 'ConnectionStrings__Roma=Host=127.0.0.1;Port=1' \
+            --env Google__ClientId=ci --env Google__ClientSecret=ci --env OwnerEmail=ci@example.com \
+            --env "SigningKey=$(openssl genrsa 3072 | openssl base64 -A)" \
+            --env "EncryptionKey=$(openssl rand -base64 32)" \
+            roma-server
           trap 'docker logs roma-server; docker rm --force roma-server' EXIT
           curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health | tee health.json
           test "$(jq -r .status health.json)" = ok
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/)" = 404
+          # The signing key was accepted and the server knows the outside address is HTTPS.
+          curl --silent --show-error --fail --header 'X-Forwarded-Proto: https' http://127.0.0.1:8080/.well-known/openid-configuration | tee openid.json
+          jq -e '.issuer == "https://127.0.0.1:8080/" and .code_challenge_methods_supported == ["S256"]' openid.json
