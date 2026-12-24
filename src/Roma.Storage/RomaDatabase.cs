@@ -46,7 +46,9 @@ public sealed class RomaDatabase
             path = Path.GetFullPath(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var database = new RomaDatabase(path, time);
-            database.Migrate(migrationLockTimeout);
+            // Held from the version check on, so a newer copy cannot migrate the file partway through this start.
+            using var migrationLock = database.TakeMigrationLock(migrationLockTimeout);
+            database.Migrate();
             database.DeviceId = database.ReadOrMakeDeviceId();
             return database;
         }
@@ -58,7 +60,7 @@ public sealed class RomaDatabase
 
     public RomaDbContext CreateContext() => new(_options, DeviceId, _time);
 
-    private void Migrate(TimeSpan lockTimeout)
+    private void Migrate()
     {
         using var context = CreateContext();
         if (context.Database.GetAppliedMigrations().Except(context.Database.GetMigrations()).Any())
@@ -68,7 +70,6 @@ public sealed class RomaDatabase
 
         if (context.Database.GetPendingMigrations().Any())
         {
-            using var migrationLock = TakeMigrationLock(lockTimeout);
             if (File.Exists(FilePath))
             {
                 // EF Core's own lock is a row that a crash leaves behind, and it would block every later start.

@@ -12,6 +12,7 @@ namespace Roma.Storage;
 /// The synced tables. Saving stamps every local change with this device's id and the per-field clock,
 /// and turns deletes into the deleted marker. Write through <see cref="DbContext.SaveChanges()"/>:
 /// ExecuteUpdate, ExecuteDelete and raw SQL skip the stamps.
+/// A row that changed since it was read fails with <see cref="DbUpdateConcurrencyException"/>; read it again in a new context.
 /// </summary>
 public sealed class RomaDbContext : DbContext
 {
@@ -41,6 +42,12 @@ public sealed class RomaDbContext : DbContext
     {
         if (FindStored(row) is { } stored)
         {
+            // SetValues would write into the stored row's setup object, which other rows and the presets may share.
+            foreach (var setup in Entry(stored).ComplexProperties)
+            {
+                setup.CurrentValue = Entry(row).ComplexProperty(setup.Metadata.Name).CurrentValue;
+            }
+
             Entry(stored).CurrentValues.SetValues(row);
         }
         else
@@ -108,6 +115,8 @@ public sealed class RomaDbContext : DbContext
         row.Property<long?>(SyncColumns.ServerVersion);
         row.Property<Dictionary<string, DateTime>>(SyncColumns.FieldClock)
             .IsRequired()
+            // The whole clock is written on each save, so a save over a row changed since it was read must fail.
+            .IsConcurrencyToken()
             .HasConversion(
                 clock => JsonSerializer.Serialize(clock, JsonSerializerOptions.Default),
                 json => JsonSerializer.Deserialize<Dictionary<string, DateTime>>(json, JsonSerializerOptions.Default)!,

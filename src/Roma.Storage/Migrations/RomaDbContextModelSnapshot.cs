@@ -39,6 +39,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -94,6 +95,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -132,6 +134,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -184,6 +187,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -220,6 +224,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("Finished")
@@ -259,6 +264,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")

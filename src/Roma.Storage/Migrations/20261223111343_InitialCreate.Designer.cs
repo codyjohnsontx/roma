@@ -37,6 +37,7 @@ partial class _20261223111343_InitialCreate
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -92,6 +93,7 @@ partial class _20261223111343_InitialCreate
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -130,6 +132,7 @@ partial class _20261223111343_InitialCreate
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -182,6 +185,7 @@ partial class _20261223111343_InitialCreate
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -218,6 +222,7 @@ partial class _20261223111343_InitialCreate
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("Finished")
@@ -257,6 +262,7 @@ partial class _20261223111343_InitialCreate
 
                 b.Property<string>("FieldClock")
                     .IsRequired()
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
