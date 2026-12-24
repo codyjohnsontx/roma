@@ -1054,7 +1054,7 @@ public sealed class AccountTests
         _server.Answers["/connect/token"] = (HttpStatusCode.OK, $$"""{"access_token":"{{_server.Secrets[^1]}}","id_token":5}""");
         var error = await Assert.ThrowsAsync<SignInException>(() => new SignInServer(FakeServer.Address, _server).Refresh(_server.RefreshToken!));
         texts.Add(error.ToString());
-        texts.Add(new Tokens("access", TimeSpan.Zero, "refresh", null).ToString());
+        texts.Add(new Tokens("access", TimeSpan.Zero, "refresh", "1", null).ToString());
 
         Assert.DoesNotContain(texts, t => t is not null && _server.Secrets.Any(t.Contains));
         Assert.Equal("Tokens", texts[^1]);

@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Roma.App.SignIn;
+using Roma.App.Sync;
 using Roma.Core.Days;
 using Xunit;
 
@@ -176,7 +177,7 @@ public sealed class AccountScreenTests : ScreenTest
         _server.Offline.Clear();
         screen.Find<Button>("Try again").Focus(NavigationMethod.Tab);
         screen.Press(PhysicalKey.Enter);
-        await Until(screen, () => _account!.Message is null);
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Synced);
         Assert.False(screen.Has<Button>("Try again"));
         Assert.Equal("Sign out", screen.FocusedName);
     }
@@ -186,7 +187,8 @@ public sealed class AccountScreenTests : ScreenTest
     {
         var screen = await SignedIn();
         _store.CannotClear = true;
-        _server.Offline.Add("*");
+        _server.Offline.Add("/connect/revoke");
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Synced);
         screen.Click(SignedInMenu);
         screen.Click("Sign out");
         await Until(screen, () => _account!.Message is not null);

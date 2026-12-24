@@ -1,0 +1,356 @@
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Roma.Core.Sync;
+using Roma.Core.Timers;
+using Roma.Data;
+
+namespace Roma.Storage;
+
+/// <summary>Rows to send in one push, as they were when they were read.</summary>
+public sealed record PushBatch(PushRequest Request, IReadOnlyList<SyncRow> Rows);
+
+/// <summary>What became of a pulled page.</summary>
+public enum PullResult
+{
+    /// <summary>It was not stored, because the list has been synced further or given to another account since it was asked for.</summary>
+    Outdated,
+
+    /// <summary>It was stored and brought nothing that the list did not have.</summary>
+    NothingNew,
+
+    /// <summary>It was stored and changed the list.</summary>
+    Changed,
+}
+
+/// <summary>
+/// The local database as sync uses it: the rows that wait to be sent, and the rows the server sends.
+/// Every method is one transaction, and none of them waits for the network.
+/// A method that names an account does nothing when the list belongs to another one, so an answer that arrives late
+/// can never mix two people's lists.
+/// </summary>
+public sealed class LocalSyncStore(RomaDatabase database)
+{
+    private static readonly MethodInfo LoadTable = Generic(nameof(LoadRows));
+    private static readonly MethodInfo MarkTable = Generic(nameof(MarkRows));
+    private static readonly MethodInfo AnyInTable = Generic(nameof(AnyRows));
+
+    /// <summary>The account the list belongs to, or null while it belongs to nobody.</summary>
+    public SyncAccount? GetAccount() => Use(context => Account(context) is { } a ? new SyncAccount(a.AccountId, a.Email, a.Since, a.LastSyncedAtUtc) : null);
+
+    /// <summary>
+    /// Gives a list that belongs to nobody to this account. Returns false, and changes nothing, when it belongs to another one.
+    /// </summary>
+    public bool Claim(string accountId, string? email) => Use(context =>
+    {
+        var account = Account(context);
+        if (account is null)
+        {
+            context.Add(new SyncAccountRow { AccountId = accountId, Email = email });
+        }
+        else if (account.AccountId != accountId)
+        {
+            return false;
+        }
+        else
+        {
+            account.Email = email ?? account.Email;
+        }
+
+        context.SaveSynced();
+        return true;
+    });
+
+    /// <summary>
+    /// Gives the list to this account, whoever had it before, and syncs it from the beginning:
+    /// everything is pulled again and every row is sent, except the timers and logged time of other devices.
+    /// </summary>
+    public void StartOver(string accountId, string? email) => Use(context =>
+    {
+        using var transaction = context.Database.BeginTransaction();
+        var account = Account(context);
+        if (account is null)
+        {
+            context.Add(account = new SyncAccountRow { AccountId = accountId });
+        }
+
+        account.AccountId = accountId;
+        account.Email = email;
+        account.Since = 0;
+        context.SaveSynced();
+        Mark(context, from: null, SendState.Waiting);
+        transaction.Commit();
+        return true;
+    });
+
+    public bool HasWaiting() => Use(context => Any(context, SendState.Waiting));
+
+    public bool HasRefused() => Use(context => Any(context, SendState.Refused));
+
+    /// <summary>Puts the rows that the server refused back in the queue.</summary>
+    public void RetryRefused() => Use(context =>
+    {
+        using var transaction = context.Database.BeginTransaction();
+        Mark(context, SendState.Refused, SendState.Waiting);
+        transaction.Commit();
+        return true;
+    });
+
+    /// <summary>
+    /// The next rows to send, the oldest change first, or null when none wait. A row is sent whole,
+    /// so it does not matter what the server already has of it.
+    /// </summary>
+    public PushBatch? NextPush(int maxRows = PushRequest.MaxRows, int maxBytes = PushRequest.MaxBytes) => Use(context =>
+    {
+        var waiting = SyncTable.All.Values
+            .SelectMany(table => Load(context, table, ids: null))
+            .Select(entry => (Row: Read(entry), IsRunning: entry.Entity is TimerRun { State: TimerRunState.Running }))
+            // Only one timer may run per account, so a stopped one has to arrive before the one started after it.
+            .OrderBy(r => r.IsRunning)
+            .ThenBy(r => r.Row.Fields.Values.Max(f => f.ChangedAtUtc))
+            .Select(r => r.Row);
+        List<SyncRow> rows = [];
+        List<RowMessage> messages = [];
+        // The request around the rows, with room to spare.
+        var bytes = 200;
+        foreach (var row in waiting)
+        {
+            var message = RowMessage.From(row);
+            bytes += JsonSerializer.SerializeToUtf8Bytes(message, SyncJson.Options).Length + 1;
+            // One row always goes, so that a row which is too large is refused by itself.
+            if (rows.Count == maxRows || (rows.Count > 0 && bytes > maxBytes))
+            {
+                break;
+            }
+
+            rows.Add(row);
+            messages.Add(message);
+        }
+
+        return rows.Count == 0 ? null : new PushBatch(new PushRequest(database.DeviceId, messages), rows);
+    });
+
+    /// <summary>Takes rows out of the queue, except those that have changed again since they were read.</summary>
+    public void MarkSent(string accountId, IEnumerable<SyncRow> rows) => Mark(accountId, rows, SendState.Sent);
+
+    /// <summary>Sets a row aside that the server refused. It keeps its changes and is sent again once it changes.</summary>
+    public void MarkRefused(string accountId, SyncRow row) => Mark(accountId, [row], SendState.Refused);
+
+    /// <summary>
+    /// Gives the waiting changes of this device that are stamped later than now the current time.
+    /// Returns false when there are none, and then a clock that is ahead has not been corrected yet.
+    /// </summary>
+    public bool RestampFromFuture() => Use(context =>
+    {
+        var now = database.Time.GetUtcNow().UtcDateTime;
+        var isAny = false;
+        foreach (var entry in SyncTable.All.Values.SelectMany(table => Load(context, table, ids: null)))
+        {
+            var devices = Get<Dictionary<string, Guid>>(entry, LocalColumns.FieldDevices);
+            var clock = Get<Dictionary<string, DateTime>>(entry, SyncColumns.FieldClock);
+            if (clock.Any(IsAhead))
+            {
+                entry.Property(SyncColumns.FieldClock).CurrentValue = clock.ToDictionary(f => f.Key, f => IsAhead(f) ? now : f.Value);
+                isAny = true;
+            }
+
+            bool IsAhead(KeyValuePair<string, DateTime> field) => field.Value > now && devices[field.Key] == database.DeviceId;
+        }
+
+        context.SaveSynced();
+        return isAny;
+    });
+
+    /// <summary>
+    /// Merges a page of the server's rows into the list with <see cref="SyncMerge"/> and moves on to its version, all or nothing.
+    /// A local change that still waits stays in the queue.
+    /// </summary>
+    /// <param name="accountId">The account the page is from.</param>
+    /// <param name="since">The version the page was asked for with.</param>
+    /// <param name="page">The server's reply.</param>
+    /// <exception cref="SyncException">The page has something that this version of Roma does not know. Nothing was stored.</exception>
+    public PullResult ApplyPull(string accountId, long since, PullReply page)
+    {
+        var pulled = page.Rows.Select(r => (Row: r.ToSyncRow(), Version: r.ServerVersion)).ToList();
+        try
+        {
+            return Use(context =>
+            {
+                if (Account(context) is not { } account || account.AccountId != accountId || account.Since != since)
+                {
+                    return PullResult.Outdated;
+                }
+
+                var isChanged = false;
+                foreach (var table in pulled.GroupBy(p => p.Row.Table))
+                {
+                    var stored = Load(context, table.Key, [.. table.Select(p => p.Row.Id)]).ToDictionary(e => Get<Guid>(e, "Id"));
+                    foreach (var (row, version) in table)
+                    {
+                        var entry = stored.GetValueOrDefault(row.Id);
+                        var before = entry is null ? null : Read(entry);
+                        var merged = SyncMerge.Merge(before, row);
+                        if (entry is null || !ReferenceEquals(merged, before))
+                        {
+                            stored[row.Id] = entry = Write(context, entry, merged);
+                            isChanged = true;
+                        }
+
+                        entry.Property(SyncColumns.ServerVersion).CurrentValue = version;
+                    }
+                }
+
+                account.Since = page.ServerVersion;
+                context.SaveSynced();
+                return isChanged ? PullResult.Changed : PullResult.NothingNew;
+            });
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another open copy of Roma changed one of the rows in between.
+            return PullResult.Outdated;
+        }
+    }
+
+    /// <summary>Remembers that a sync has just finished.</summary>
+    public void SetSynced(string accountId) => Use(context =>
+    {
+        if (Account(context) is { } account && account.AccountId == accountId)
+        {
+            account.LastSyncedAtUtc = database.Time.GetUtcNow().UtcDateTime;
+            context.SaveSynced();
+        }
+
+        return true;
+    });
+
+    private static MethodInfo Generic(string name) => typeof(LocalSyncStore).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private T Use<T>(Func<RomaDbContext, T> use)
+    {
+        // The screen saves on its own thread, and neither may change a row that the other has just read.
+        lock (database.OneWriter)
+        {
+            using var context = database.CreateContext();
+            return use(context);
+        }
+    }
+
+    private static SyncAccountRow? Account(RomaDbContext context) => context.Set<SyncAccountRow>().SingleOrDefault();
+
+    private void Mark(string accountId, IEnumerable<SyncRow> rows, SendState state) => Use(context =>
+    {
+        if (Account(context)?.AccountId != accountId)
+        {
+            return false;
+        }
+
+        foreach (var table in rows.GroupBy(r => r.Table))
+        {
+            var sent = table.ToDictionary(r => r.Id);
+            foreach (var entry in Load(context, table.Key, [.. sent.Keys]))
+            {
+                // Every change moves a field's clock forward, so the same clock means the same row.
+                var clock = Get<Dictionary<string, DateTime>>(entry, SyncColumns.FieldClock);
+                var fields = sent[Get<Guid>(entry, "Id")].Fields;
+                if (clock.Count == fields.Count && clock.All(f => fields.TryGetValue(f.Key, out var field) && field.ChangedAtUtc == f.Value))
+                {
+                    entry.Property(LocalColumns.SendState).CurrentValue = state;
+                }
+            }
+        }
+
+        context.SaveSynced();
+        return true;
+    });
+
+    private void Mark(RomaDbContext context, SendState? from, SendState to)
+    {
+        foreach (var table in SyncTable.All.Values)
+        {
+            MarkTable.MakeGenericMethod(table.RowType).Invoke(this, [context, table, from, to]);
+        }
+    }
+
+    private void MarkRows<T>(RomaDbContext context, SyncTable table, SendState? from, SendState to)
+        where T : class =>
+        Own<T>(context, table)
+            .Where(r => from == null || EF.Property<SendState>(r, LocalColumns.SendState) == from)
+            .ExecuteUpdate(set => set.SetProperty(r => EF.Property<SendState>(r, LocalColumns.SendState), to));
+
+    private bool Any(RomaDbContext context, SendState state) =>
+        SyncTable.All.Values.Any(table => (bool)AnyInTable.MakeGenericMethod(table.RowType).Invoke(this, [context, table, state])!);
+
+    private bool AnyRows<T>(RomaDbContext context, SyncTable table, SendState state)
+        where T : class =>
+        Own<T>(context, table).Any(r => EF.Property<SendState>(r, LocalColumns.SendState) == state);
+
+    private List<EntityEntry> Load(RomaDbContext context, SyncTable table, List<Guid>? ids) =>
+        (List<EntityEntry>)LoadTable.MakeGenericMethod(table.RowType).Invoke(this, [context, table, ids])!;
+
+    /// <summary>The rows with these ids, or without ids the ones that wait to be sent.</summary>
+    private List<EntityEntry> LoadRows<T>(RomaDbContext context, SyncTable table, List<Guid>? ids)
+        where T : class
+    {
+        var rows = ids is null
+            ? Own<T>(context, table).Where(r => EF.Property<SendState>(r, LocalColumns.SendState) == SendState.Waiting)
+            : context.Set<T>().IgnoreQueryFilters().Where(r => ids.Contains(EF.Property<Guid>(r, "Id")));
+        return [.. rows.AsEnumerable().Select(r => (EntityEntry)context.Entry(r))];
+    }
+
+    /// <summary>The rows this device may send, deleted ones included: all but the timers and logged time of other devices.</summary>
+    private IQueryable<T> Own<T>(RomaDbContext context, SyncTable table)
+        where T : class
+    {
+        var rows = context.Set<T>().IgnoreQueryFilters();
+        var deviceId = database.DeviceId;
+        return table.OneWriter ? rows.Where(r => EF.Property<Guid>(r, SyncColumns.DeviceId) == deviceId) : rows;
+    }
+
+    private static T Get<T>(EntityEntry entry, string property) => (T)entry.Property(property).CurrentValue!;
+
+    private static SyncRow Read(EntityEntry entry) => SyncRow.From(
+        entry.Entity,
+        Get<Guid>(entry, "Id"),
+        Get<bool>(entry, SyncColumns.IsDeleted),
+        Get<Dictionary<string, DateTime>>(entry, SyncColumns.FieldClock),
+        Get<Dictionary<string, Guid>>(entry, LocalColumns.FieldDevices));
+
+    private static EntityEntry Write(RomaDbContext context, EntityEntry? entry, SyncRow merged)
+    {
+        if (merged.MissingFields().FirstOrDefault() is { } missing)
+        {
+            throw new SyncException(new(SyncErrors.InvalidValue, "A new row needs this field.", merged.Table.Name, merged.Id, missing));
+        }
+
+        var row = merged.ToRow();
+        var isNew = entry is null;
+        if (entry is null)
+        {
+            entry = context.Entry(row);
+        }
+        else
+        {
+            // A setup is replaced as a whole. SetValues would write into the object that the old value still uses.
+            foreach (var setup in entry.ComplexProperties)
+            {
+                setup.CurrentValue = context.Entry(row).ComplexProperty(setup.Metadata.Name).CurrentValue;
+            }
+
+            entry.CurrentValues.SetValues(row);
+        }
+
+        entry.Property(SyncColumns.DeviceId).CurrentValue = merged.DeviceId;
+        entry.Property(SyncColumns.IsDeleted).CurrentValue = merged.IsDeleted;
+        entry.Property(SyncColumns.FieldClock).CurrentValue = merged.Fields.ToDictionary(f => f.Key, f => f.Value.ChangedAtUtc);
+        entry.Property(LocalColumns.FieldDevices).CurrentValue = merged.Fields.ToDictionary(f => f.Key, f => f.Value.DeviceId);
+        if (isNew)
+        {
+            entry.Property(LocalColumns.SendState).CurrentValue = SendState.Sent;
+            entry.State = EntityState.Added;
+        }
+
+        return entry;
+    }
+}

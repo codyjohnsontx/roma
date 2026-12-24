@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Roma.App.History;
 using Roma.App.SignIn;
+using Roma.App.Sync;
 using Roma.App.Timers;
 using Roma.Core.Days;
 using Roma.Core.Timers;
@@ -17,7 +18,7 @@ namespace Roma.App.Days;
 /// Every change goes through the <see cref="Checklist"/> rules or the <see cref="TimerEngine"/> and is saved at once,
 /// so the screen holds no rule of its own.
 /// </summary>
-public sealed class DayListViewModel : ObservableObject
+public sealed class DayListViewModel : ObservableObject, ISyncScreen
 {
     // The longest the screen goes without asking the clock what day it is. A timer set for 4:00 AM alone
     // would fire late after the computer sleeps or the clock is changed.
@@ -48,6 +49,7 @@ public sealed class DayListViewModel : ObservableObject
         // A timer that ended while Roma was closed is finished here, at its stored end time.
         ChangeTimer(engine => engine.Tick());
         Refresh();
+        Account?.Sync?.Screen = this;
     }
 
     public ObservableCollection<SectionViewModel> Sections { get; } = [];
@@ -104,6 +106,12 @@ public sealed class DayListViewModel : ObservableObject
     /// It is raised while the bar still shows.
     /// </summary>
     public event Action<ItemKind, Guid>? TimerEnding;
+
+    /// <summary>What sync has stored is about to be shown, so rows can move, come and go.</summary>
+    internal event Action? ShowingPulled;
+
+    /// <summary>What sync has stored is showing.</summary>
+    internal event Action? ShownPulled;
 
     private Checklist Checklist => _store.Checklist;
     private DayClock Clock => Checklist.Clock;
@@ -170,6 +178,55 @@ public sealed class DayListViewModel : ObservableObject
     {
         ShowNewDay();
         ChangeTimer(engine => engine.Tick());
+        Account?.Sync?.CatchUp();
+    }
+
+    /// <summary>
+    /// Reads the list again after sync has stored changes from other computers. A change here that is not saved yet
+    /// is saved first, and while that fails nothing is read again, because it would be lost.
+    /// </summary>
+    bool ISyncScreen.ShowPulled()
+    {
+        if (!ReloadIfAhead())
+        {
+            return false;
+        }
+
+        if (_store.HasUnsavedChanges)
+        {
+            Save();
+            if (SaveError is not null)
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            ReadAgain();
+        }
+        catch (RomaDatabaseException)
+        {
+            return false;
+        }
+
+        ShowingPulled?.Invoke();
+        Refresh(pastDaysChanged: true, isPulled: true);
+        ShownPulled?.Invoke();
+        return true;
+    }
+
+    bool ISyncScreen.StopTimer()
+    {
+        // The time that has passed is counted first, because the timer may have ended by now.
+        ChangeTimer(engine => engine.Tick());
+        if (_engine.Current is not { State: TimerRunState.Running })
+        {
+            return false;
+        }
+
+        ChangeTimer(engine => engine.Stop());
+        return _engine.Current is null;
     }
 
     /// <summary>Starts the timer the picker describes and closes the picker. A timer that is still going is stopped first.</summary>
@@ -331,6 +388,7 @@ public sealed class DayListViewModel : ObservableObject
         if (accepted)
         {
             Save();
+            Account?.Sync?.OnLocalChange();
         }
 
         Refresh();
@@ -392,6 +450,7 @@ public sealed class DayListViewModel : ObservableObject
         {
             _store.Save(update);
             SaveError = null;
+            Account?.Sync?.OnLocalChange();
         }
         catch (Exception e) when (IsSaveFailure(e) || e is InvalidOperationException)
         {
@@ -414,9 +473,7 @@ public sealed class DayListViewModel : ObservableObject
         {
             try
             {
-                var store = _store.Reload();
-                _engine = new TimerEngine(store.Checklist, store.DeviceId, store.LoadTimer());
-                _store = store;
+                ReadAgain();
                 SaveError = $"Roma could not save the timer, so the list and the timer are shown as they were last saved. ({_timerSaveFailure})";
                 _timerSaveFailure = null;
                 Refresh(pastDaysChanged: true);
@@ -430,13 +487,22 @@ public sealed class DayListViewModel : ObservableObject
         return _timerSaveFailure is null;
     }
 
+    /// <exception cref="RomaDatabaseException">The stored rows cannot be read. Nothing here has changed.</exception>
+    private void ReadAgain()
+    {
+        var store = _store.Reload();
+        _engine = new TimerEngine(store.Checklist, store.DeviceId, store.LoadTimer());
+        _store = store;
+    }
+
     private static bool IsSaveFailure(Exception e) => e is DbUpdateException or SqliteException or IOException;
 
     private static string Reason(Exception e) => (e.InnerException ?? e).Message;
 
     /// <summary>Shows today's list and the timer as they are now.</summary>
     /// <param name="pastDaysChanged">Something a past day shows has changed too, so the open past days are read again.</param>
-    private void Refresh(bool pastDaysChanged = false)
+    /// <param name="isPulled">The change came from another computer, so it must not close what the person has open.</param>
+    private void Refresh(bool pastDaysChanged = false, bool isPulled = false)
     {
         var list = Checklist.GetToday();
         var isNewDay = list.Day != _day;
@@ -461,10 +527,16 @@ public sealed class DayListViewModel : ObservableObject
             Sections[i].Update(list.Sections[i], isFirst: i == 0, isLast: i == Sections.Count - 1, _store.IsCollapsed(Sections[i].Id));
         }
 
-        // A timer that was started on an earlier day can finish its item and so take it off today's list.
-        if (Picker is { } picker && !Sections.SelectMany(s => s.Items).Any(i => i.Kind == picker.ItemKind && i.Id == picker.ItemId))
+        if (Picker is { } picker)
         {
-            Picker = null;
+            // A timer that was started on an earlier day can finish its item and so take it off today's list.
+            // An item that another computer took off leaves the picker open, to say so.
+            var isListed = Sections.SelectMany(s => s.Items).Any(i => i.Kind == picker.ItemKind && i.Id == picker.ItemId);
+            picker.IsGone = !isListed && (isPulled || picker.IsGone);
+            if (!isListed && !picker.IsGone)
+            {
+                Picker = null;
+            }
         }
 
         ShowTimer();
@@ -502,7 +574,7 @@ public sealed class DayListViewModel : ObservableObject
 
         if (Picker is { } picker)
         {
-            picker.StopsText = run is null
+            picker.StopsText = run is null || picker.IsGone
                 ? null
                 : run.ItemKind == picker.ItemKind && run.ItemId == picker.ItemId
                     ? "This item's timer is still going. Starting stops it, logs its focus time so far and starts again."

@@ -111,6 +111,8 @@ internal sealed class FakeServer : HttpMessageHandler
             "/health" => (HttpStatusCode.OK, """{"status":"ok"}"""),
             "/connect/token" => Token(form["client_id"], form["grant_type"], form),
             "/connect/revoke" => Revoke(form["client_id"], form["token"]!),
+            "/sync/push" => (HttpStatusCode.NoContent, ""),
+            "/sync/pull" => (HttpStatusCode.OK, """{"rows":[],"serverVersion":0,"hasMore":false}"""),
             _ => (HttpStatusCode.NotFound, ""),
         };
         return LoseReply.Contains(path)
