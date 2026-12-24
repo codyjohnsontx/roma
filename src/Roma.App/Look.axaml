@@ -137,7 +137,6 @@
   <StreamGeometry x:Key="RomaDeleteIcon">M 4,4 L 12,12 M 12,4 L 4,12</StreamGeometry>
   <StreamGeometry x:Key="RomaCheckIcon">M 3.5,8.5 L 6.8,11.5 L 12.5,5</StreamGeometry>
   <StreamGeometry x:Key="RomaBackIcon">M 13,8 L 3,8 M 7,4 L 3,8 L 7,12</StreamGeometry>
-  <StreamGeometry x:Key="RomaPreviousIcon">M 10,4 L 6,8 L 10,12</StreamGeometry>
   <StreamGeometry x:Key="RomaNextIcon">M 6,4 L 10,8 L 6,12</StreamGeometry>
   <StreamGeometry x:Key="RomaHistoryIcon">M 8,2.5 A 5.5,5.5 0 1 1 7.99,2.5 M 8,5 L 8,8 L 10.2,9.6</StreamGeometry>
 </ResourceDictionary>

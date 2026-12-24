@@ -60,22 +60,9 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
         Assert.Equal("Sunday, December 20", screen.PastDate);
         Assert.Equal("Back to past days", screen.FocusedName);
 
-        // Tab reaches the step buttons, and stepping keeps the focus on the button used.
-        screen.Press(PhysicalKey.Tab);
-        Assert.Equal("Previous day", screen.FocusedName);
-        screen.Press(PhysicalKey.Enter);
-        screen.Press(PhysicalKey.Enter);
-        Assert.Equal("Friday, December 18", screen.PastDate);
-        Assert.Equal("Previous day", screen.FocusedName);
-        screen.Press(PhysicalKey.Tab);
-        Assert.Equal("Next day", screen.FocusedName);
-        screen.Press(PhysicalKey.Space);
-        Assert.Equal("Saturday, December 19", screen.PastDate);
-        Assert.Equal("Next day", screen.FocusedName);
-
         // Escape goes back to the days, with the focus on the day that was open, and Escape again to today.
         screen.Press(PhysicalKey.Escape);
-        Assert.Equal("Saturday, December 19, 0 of 3 done", screen.FocusedName);
+        Assert.Equal("Sunday, December 20, 1 of 3 done, 30 minutes logged", screen.FocusedName);
         screen.Press(PhysicalKey.Escape);
         Assert.Equal("Tuesday, December 22", screen.Date);
         Assert.Equal("Past days", screen.FocusedName);
@@ -90,31 +77,29 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
         // With the mouse the focus still moves to where the keyboard would go on from, but it is not outlined.
         screen.Click("Past days");
         Assert.Equal("Monday, December 21, 2 of 4 done, 1 hour 50 minutes logged", screen.FocusedName);
-        Assert.False(HasFocusOutline(screen));
+        Assert.False(screen.HasFocusOutline);
         screen.OpenPastDay("Sunday, December 20");
         Assert.Equal("Back to past days", screen.FocusedName);
-        Assert.False(HasFocusOutline(screen));
-        screen.Click("Previous day");
-        Assert.False(HasFocusOutline(screen));
+        Assert.False(screen.HasFocusOutline);
         screen.Click("Back to past days");
-        Assert.Equal("Saturday, December 19, 0 of 3 done", screen.FocusedName);
-        Assert.False(HasFocusOutline(screen));
+        Assert.Equal("Sunday, December 20, 1 of 3 done, 30 minutes logged", screen.FocusedName);
+        Assert.False(screen.HasFocusOutline);
         screen.Click("Back to today");
         Assert.Equal("Past days", screen.FocusedName);
-        Assert.False(HasFocusOutline(screen));
+        Assert.False(screen.HasFocusOutline);
 
         // With the keyboard every one of those steps is outlined.
         screen.Press(PhysicalKey.Enter);
         Assert.Equal("Monday, December 21, 2 of 4 done, 1 hour 50 minutes logged", screen.FocusedName);
-        Assert.True(HasFocusOutline(screen));
+        Assert.True(screen.HasFocusOutline);
         screen.Press(PhysicalKey.Enter);
         Assert.Equal("Back to past days", screen.FocusedName);
-        Assert.True(HasFocusOutline(screen));
+        Assert.True(screen.HasFocusOutline);
         screen.Press(PhysicalKey.Escape);
-        Assert.True(HasFocusOutline(screen));
+        Assert.True(screen.HasFocusOutline);
         screen.Press(PhysicalKey.Escape);
         Assert.Equal("Past days", screen.FocusedName);
-        Assert.True(HasFocusOutline(screen));
+        Assert.True(screen.HasFocusOutline);
     }
 
     [AvaloniaFact]
@@ -131,7 +116,7 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
 
         screen.OpenPastDay("Wednesday, December 16");
         var controls = screen.Shown<Button>().Select(Screen.SpokenName).ToList();
-        Assert.Equal(["Back to past days", "Previous day", "Next day", "Practice guitar", "Stretch", "Call the bank", "Inbox to zero"], controls);
+        Assert.Equal(["Back to past days", "Practice guitar", "Stretch", "Call the bank", "Inbox to zero"], controls);
     }
 
     [AvaloniaFact]
@@ -147,8 +132,6 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
 
         var date = screen.Shown<TextBlock>().Single(t => t.Name == "PastDate");
         Assert.Equal(1, AutomationProperties.GetHeadingLevel(date));
-        // Stepping to another day changes this text, and the change is read out.
-        Assert.Equal("Polite", AutomationProperties.GetLiveSetting(date).ToString());
         Assert.Equal("2 of 4 done, 1 hour 50 minutes logged", Screen.SpokenName(screen.Shown<TextBlock>().Single(t => t.Name == "PastProgress")));
         Assert.Equal(
             ["Personal, 2 of 2 done", "Work, 0 of 2 done"],
@@ -166,11 +149,7 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
         Assert.Equal(["1 hour logged", "50 minutes logged"], screen.Shown<TextBlock>().Where(t => t.Name == "Time").Select(Screen.SpokenName));
         Assert.Equal("every day", AutomationProperties.GetHelpText(screen.CheckBox("Inbox to zero")));
 
-        screen.Click("Previous day");
-        screen.Click("Previous day");
-        screen.Click("Previous day");
-        screen.Click("Previous day");
-        screen.Click("Previous day");
+        screen.OpenAnotherPastDay("Wednesday, December 16");
         Assert.Equal("carried 2 days", AutomationProperties.GetHelpText(screen.CheckBox("Call the bank")));
     }
 
@@ -229,30 +208,29 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
     }
 
     [AvaloniaFact]
-    public void Opening_a_day_and_stepping_to_another_start_at_its_top()
+    public void A_day_opened_from_far_down_the_days_starts_at_its_top()
     {
-        GoTo(Dec(20));
+        GoTo(Dec(1));
         Seed(list =>
         {
             var work = list.AddSection("Work").Id;
             for (var i = 1; i <= 30; i++)
             {
-                list.AddRoutineItem(Dec(20), work, $"Task {i}");
+                list.AddRoutineItem(Dec(1), work, $"Task {i}");
             }
         });
         GoTo(Dec(22));
         var screen = Start(width: 360, height: 400);
         screen.Click("Past days");
-        screen.OpenPastDay("Monday, December 21");
-        var scroller = screen.Shown<TextBlock>().First(t => t.Name == "Title").FindAncestorOfType<ScrollViewer>()!;
-        screen.Press(PhysicalKey.End);
+        var oldest = screen.DayButton("Tuesday, December 1");
+        var scroller = oldest.FindAncestorOfType<ScrollViewer>()!;
+        oldest.BringIntoView();
+        screen.Settle();
         Assert.True(scroller.Offset.Y > 0);
 
-        screen.Press(PhysicalKey.Tab);
-        Assert.Equal("Previous day", screen.FocusedName);
-        screen.Press(PhysicalKey.Enter);
+        screen.OpenPastDay("Tuesday, December 1");
 
-        Assert.Equal("Sunday, December 20", screen.PastDate);
+        Assert.Equal("Tuesday, December 1", screen.PastDate);
         Assert.Equal(0, scroller.Offset.Y);
     }
 
@@ -294,9 +272,6 @@ public sealed class PastDaysKeyboardTests : PastDaysTest
         screen.OpenPastDay("Monday, December 21");
         AssertColours(screen, windowColour, sectionColour);
     }
-
-    // The outline is drawn for a control that got the focus from the keyboard.
-    private static bool HasFocusOutline(Screen screen) => screen.Focused!.Classes.Contains(":focus-visible");
 
     private static void AssertColours(Screen screen, int windowColour, int sectionColour)
     {

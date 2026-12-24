@@ -200,7 +200,7 @@ public sealed class PastDaysTests : PastDaysTest
 
         // Nothing to add, delete, rename or move, and the checks do not take a click.
         Assert.Empty(screen.Shown<TextBox>());
-        Assert.Equal(["Back to past days", "Previous day", "Next day"], screen.Shown<Button>().Where(b => b is not CheckBox).Select(Screen.SpokenName));
+        Assert.Equal(["Back to past days"], screen.Shown<Button>().Where(b => b is not CheckBox).Select(Screen.SpokenName));
         Assert.All(screen.Shown<CheckBox>(), check => Assert.False(check.IsEnabled));
         screen.Click<CheckBox>("Inbox to zero");
         screen.Click<CheckBox>("Practice guitar");
@@ -220,11 +220,11 @@ public sealed class PastDaysTests : PastDaysTest
 
         screen.OpenPastDay("Monday, December 14");
         Assert.Contains("[ ] Call the bank", screen.Items("Personal"));
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Tuesday, December 15");
         Assert.Contains("[ ] Call the bank | carried 1 day", screen.Items("Personal"));
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Wednesday, December 16");
         Assert.Contains("[x] Call the bank | carried 2 days", screen.Items("Personal"));
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Thursday, December 17");
         Assert.DoesNotContain(screen.Items("Personal"), item => item.Contains("Call the bank", StringComparison.Ordinal));
     }
 
@@ -243,44 +243,17 @@ public sealed class PastDaysTests : PastDaysTest
     }
 
     [AvaloniaFact]
-    public void Previous_day_and_Next_day_step_through_the_days_and_stop_at_the_ends()
-    {
-        SeedNineDays();
-        var screen = Start();
-        screen.Click("Past days");
-        screen.OpenPastDay("Tuesday, December 15");
-        Assert.True(screen.Button("Previous day").IsEnabled);
-
-        screen.Click("Previous day");
-        Assert.Equal("Monday, December 14", screen.PastDate);
-        Assert.False(screen.Button("Previous day").IsEnabled);
-        // The button that was used cannot be used again, so the focus goes to the one that can.
-        Assert.Equal("Next day", screen.FocusedName);
-
-        for (var i = 0; i < 7; i++)
-        {
-            screen.Click("Next day");
-        }
-
-        // Yesterday is the last past day.
-        Assert.Equal("Monday, December 21", screen.PastDate);
-        Assert.False(screen.Button("Next day").IsEnabled);
-        Assert.Equal("Previous day", screen.FocusedName);
-    }
-
-    [AvaloniaFact]
     public void Back_to_past_days_returns_to_the_days_with_the_focus_on_the_day_that_was_open()
     {
         SeedNineDays();
         var screen = Start();
         screen.Click("Past days");
         screen.OpenPastDay("Friday, December 18");
-        screen.Click("Previous day");
 
         screen.Click("Back to past days");
 
         Assert.Equal(8, screen.PastDays.Count);
-        Assert.Equal("Thursday, December 17, 2 of 3 done", screen.FocusedName);
+        Assert.Equal("Friday, December 18, 2 of 3 done", screen.FocusedName);
     }
 
     [AvaloniaFact]
@@ -305,11 +278,11 @@ public sealed class PastDaysTests : PastDaysTest
         screen.Click("Past days");
         screen.OpenPastDay("Friday, December 18");
         Assert.Equal(["[ ] Stretch | every day", "[ ] Journal | every day"], screen.Items("Home"));
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Saturday, December 19");
         Assert.Equal(["[ ] Journal | every day"], screen.Items("Home"));
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Sunday, December 20");
         Assert.Equal(["[ ] Stretch | every day"], screen.Items("Home"));
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Monday, December 21");
         Assert.Equal(["[ ] Stretch | every day"], screen.Items("Home"));
     }
 
@@ -342,7 +315,7 @@ public sealed class PastDaysTests : PastDaysTest
         screen.OpenPastDay("Saturday, December 19");
         Assert.Equal(["A section with a long name that has to wrap at the smallest size 1/2"], screen.Sections);
 
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Sunday, December 20");
         Assert.Empty(screen.Sections);
         Assert.Contains("Nothing was on the list on this day.", screen.Texts);
     }
@@ -363,24 +336,38 @@ public sealed class PastDaysTests : PastDaysTest
 
         Assert.Equal(9, screen.PastDays.Count);
         Assert.Equal("Tuesday, December 22 | 1 of 4 done \u00b7 1h logged", screen.PastDays[0]);
-        screen.Click("Back to today");
-        Assert.Equal("Wednesday, December 23", screen.Date);
+        // The focus stays on the day it was on, without the outline because the mouse was used last.
+        Assert.Equal("Monday, December 21, 2 of 4 done, 1 hour 50 minutes logged", screen.FocusedName);
+        Assert.False(screen.HasFocusOutline);
+
+        screen.Press(PhysicalKey.ArrowDown);
+        GoTo(Dec(24), 4);
+        screen.Settle();
+
+        Assert.Equal(10, screen.PastDays.Count);
+        Assert.Equal("Sunday, December 20, 1 of 3 done, 30 minutes logged", screen.FocusedName);
+        Assert.True(screen.HasFocusOutline);
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal("Thursday, December 24", screen.Date);
     }
 
     [AvaloniaFact]
-    public void A_past_day_stays_open_when_a_new_day_starts_and_then_has_a_next_day()
+    public void A_past_day_stays_open_when_a_new_day_starts()
     {
         SeedNineDays();
         var screen = Start();
         screen.Click("Past days");
         screen.OpenPastDay("Monday, December 21");
-        Assert.False(screen.Button("Next day").IsEnabled);
 
         GoTo(Dec(23), 4);
         screen.Settle();
 
         Assert.Equal("Monday, December 21", screen.PastDate);
-        screen.Click("Next day");
+        Assert.Equal("Back to past days", screen.FocusedName);
+        Assert.False(screen.HasFocusOutline);
+        screen.Press(PhysicalKey.Escape);
+        Assert.Equal("Monday, December 21, 2 of 4 done, 1 hour 50 minutes logged", screen.FocusedName);
+        screen.OpenPastDay("Tuesday, December 22");
         Assert.Equal("Tuesday, December 22", screen.PastDate);
     }
 
@@ -413,19 +400,20 @@ public sealed class PastDaysTests : PastDaysTest
     }
 
     [AvaloniaFact]
-    public void Stepping_back_past_the_months_shown_brings_their_days_in_when_going_back_to_the_days()
+    public void A_day_of_the_oldest_month_shown_is_still_there_to_go_back_to_when_a_new_month_joins()
     {
         SeedAYear();
         var screen = Start();
         screen.Click("Past days");
         screen.OpenPastDay("Thursday, October 1");
 
-        screen.Click("Previous day");
-        Assert.Equal("Wednesday, September 30", screen.PastDate);
+        GoTo(new DateOnly(2027, 1, 2), 4);
+        screen.Settle();
+        Assert.Equal("Thursday, October 1, 2026", screen.PastDate);
         screen.Click("Back to past days");
 
-        Assert.Equal(["December 2026", "November 2026", "October 2026", "September 2026"], screen.Sections);
-        Assert.StartsWith("Wednesday, September 30,", screen.FocusedName, StringComparison.Ordinal);
+        Assert.Equal(["January 2027", "December 2026", "November 2026", "October 2026"], screen.Sections);
+        Assert.StartsWith("Thursday, October 1, 2026,", screen.FocusedName, StringComparison.Ordinal);
     }
 
     /// <summary>

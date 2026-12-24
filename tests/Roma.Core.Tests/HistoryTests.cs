@@ -325,12 +325,12 @@ public class HistoryTests
 
         _list.AddTimeEntry(entry);
         _list.AddTimeEntry(entry);
-        // The same id again with another length, as a phase logged again would be.
+        // Entries never change, so the first one stays.
         _list.AddTimeEntry(entry with { Seconds = 900 });
 
         Assert.Single(_list.TimeEntries);
-        Assert.Equal(900, Streak(guitar).WeekSeconds);
-        Assert.Equal(900, _list.GetToday().LoggedSeconds);
+        Assert.Equal(600, Streak(guitar).WeekSeconds);
+        Assert.Equal(600, _list.GetToday().LoggedSeconds);
     }
 
     [Fact]

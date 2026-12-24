@@ -13,9 +13,20 @@ namespace Roma.App.History;
 /// </summary>
 public partial class HistoryView : UserControl
 {
+    private HistoryViewModel? _watched;
+
+    // Where the focus last was in this view, which it no longer says once the row is gone or the window is not active.
+    private Control? _focused;
+    private DateOnly? _focusedDay;
+
     public HistoryView()
     {
         InitializeComponent();
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            _focused = e.Source as Control;
+            _focusedDay = (_focused?.DataContext as PastDayRow)?.Day;
+        });
     }
 
     private HistoryViewModel History => (HistoryViewModel)DataContext!;
@@ -23,12 +34,41 @@ public partial class HistoryView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        // The newest day, which is the one most often wanted, or the way back when there is no day yet.
         Dispatcher.UIThread.Post(() =>
         {
-            if (DataContext is HistoryViewModel && FocusOn<Button>(b => b.Name == "Day") is null)
+            if (DataContext is HistoryViewModel)
             {
-                BackToToday.Focus(MainView.FocusMethod(this));
+                FocusNewestDay();
+            }
+        });
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_watched is not null)
+        {
+            _watched.Refreshing -= OnRefreshing;
+        }
+
+        _watched = DataContext as HistoryViewModel;
+        if (_watched is not null)
+        {
+            _watched.Refreshing += OnRefreshing;
+        }
+    }
+
+    // A refresh makes new rows, so the focus goes to the new row of the day that had it.
+    private void OnRefreshing(object? sender, EventArgs e)
+    {
+        var (focused, day) = (_focused, _focusedDay);
+        Dispatcher.UIThread.Post(() =>
+        {
+            UpdateLayout();
+            var isStillThere = focused is { IsEffectivelyVisible: true } && this.IsVisualAncestorOf(focused);
+            if (DataContext is HistoryViewModel && !isStillThere && !FocusDay(day))
+            {
+                FocusNewestDay();
             }
         });
     }
@@ -43,10 +83,6 @@ public partial class HistoryView : UserControl
     }
 
     private void OnBackToDays(object? sender, RoutedEventArgs e) => GoBackToDays();
-
-    private void OnPreviousDay(object? sender, RoutedEventArgs e) => Step(History.OpenPreviousDay);
-
-    private void OnNextDay(object? sender, RoutedEventArgs e) => Step(History.OpenNextDay);
 
     private void OnShowOlderDays(object? sender, RoutedEventArgs e)
     {
@@ -126,19 +162,17 @@ public partial class HistoryView : UserControl
     {
         var day = History.Day?.Day;
         History.BackToDays();
-        UpdateLayout();
-        DayButtons().FirstOrDefault(b => ((PastDayRow)b.DataContext!).Day == day)?.Focus(MainView.FocusMethod(this));
+        FocusDay(day);
     }
 
-    /// <summary>Shows the day before or after. The focus stays on the button used while there is a further day that way.</summary>
-    private void Step(Action step)
+    private bool FocusDay(DateOnly? day) => FocusOn<Button>(b => b.DataContext is PastDayRow row && row.Day == day) is not null;
+
+    /// <summary>Focuses the newest day, which is the one most often wanted, or the way back when there is no day yet.</summary>
+    private void FocusNewestDay()
     {
-        step();
-        Scroller.Offset = default;
-        UpdateLayout();
-        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control { IsEffectivelyEnabled: true })
+        if (FocusOn<Button>(b => b.Name == "Day") is null)
         {
-            FocusOn<Button>(b => b.Name is "PreviousDay" or "NextDay" && b.IsEffectivelyEnabled);
+            BackToToday.Focus(MainView.FocusMethod(this));
         }
     }
 

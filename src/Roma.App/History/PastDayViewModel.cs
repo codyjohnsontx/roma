@@ -7,7 +7,7 @@ namespace Roma.App.History;
 /// <summary>One past day's list, read-only: each item's check state and the time logged for it on that day.</summary>
 public sealed class PastDayViewModel
 {
-    internal PastDayViewModel(DayList list, DateOnly today, bool hasPrevious, bool hasNext)
+    internal PastDayViewModel(DayList list, DateOnly today)
     {
         Day = list.Day;
         DateText = PastDayText.Date(list.Day, today);
@@ -15,8 +15,6 @@ public sealed class PastDayViewModel
         SpokenProgress = PastDayText.SpokenSummary(list.DoneCount, list.TotalCount, list.LoggedSeconds);
         // A section that had nothing on it that day would be an empty box.
         Sections = [.. list.Sections.Where(s => s.Items.Count > 0).Select(s => new PastSection(s))];
-        HasPrevious = hasPrevious;
-        HasNext = hasNext;
     }
 
     public DateOnly Day { get; }
@@ -33,12 +31,6 @@ public sealed class PastDayViewModel
 
     /// <summary>Nothing was on the list that day.</summary>
     public bool IsEmpty => Sections.Count == 0;
-
-    /// <summary>There is a past day before this one.</summary>
-    public bool HasPrevious { get; }
-
-    /// <summary>There is a past day after this one. Yesterday is the last.</summary>
-    public bool HasNext { get; }
 }
 
 /// <summary>One section box of a past day.</summary>

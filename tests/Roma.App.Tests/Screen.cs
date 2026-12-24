@@ -45,6 +45,9 @@ internal sealed class Screen(Window window)
     /// <summary>The name a screen reader says for the control that has the keyboard focus.</summary>
     public string? FocusedName => Focused is { } control ? SpokenName(control) : null;
 
+    /// <summary>The focus outline is drawn, which it is for a control that got the focus from the keyboard.</summary>
+    public bool HasFocusOutline => Focused!.Classes.Contains(":focus-visible");
+
     public static string SpokenName(Control control) => ControlAutomationPeer.CreatePeerForElement(control).GetName();
 
     /// <summary>
@@ -73,6 +76,13 @@ internal sealed class Screen(Window window)
 
     /// <summary>Clicks the past day whose row starts with this date, such as "Monday, December 21".</summary>
     public void OpenPastDay(string date) => Click(DayButton(date));
+
+    /// <summary>Goes from an open past day back to the days and opens another one.</summary>
+    public void OpenAnotherPastDay(string date)
+    {
+        Click("Back to past days");
+        OpenPastDay(date);
+    }
 
     public Button DayButton(string date)
     {

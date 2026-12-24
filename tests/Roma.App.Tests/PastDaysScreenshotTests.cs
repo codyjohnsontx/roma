@@ -72,7 +72,7 @@ public sealed class PastDaysScreenshotTests : PastDaysTest
     [AvaloniaTheory]
     [InlineData("Light")]
     [InlineData("Dark")]
-    public void Keyboard_focus_on_a_day_and_on_the_step_buttons(string theme)
+    public void Keyboard_focus_on_a_day_and_on_the_way_back(string theme)
     {
         SeedNineDays();
         var screen = Start(theme, 600, 720);
@@ -82,8 +82,7 @@ public sealed class PastDaysScreenshotTests : PastDaysTest
         AssertDrawn(screen, $"history-focus-day-{theme.ToLowerInvariant()}");
 
         screen.Press(PhysicalKey.Enter);
-        screen.Press(PhysicalKey.Tab);
-        AssertDrawn(screen, $"history-focus-step-{theme.ToLowerInvariant()}");
+        AssertDrawn(screen, $"history-focus-back-{theme.ToLowerInvariant()}");
     }
 
     [AvaloniaFact]
@@ -97,7 +96,7 @@ public sealed class PastDaysScreenshotTests : PastDaysTest
         screen.OpenPastDay("Saturday, December 19");
         AssertDrawn(screen, "history-day-long-light-360x560");
 
-        screen.Click("Next day");
+        screen.OpenAnotherPastDay("Sunday, December 20");
         AssertDrawn(screen, "history-day-nothing-light-360x560");
     }
 

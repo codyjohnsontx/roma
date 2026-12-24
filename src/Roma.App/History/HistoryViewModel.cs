@@ -31,6 +31,9 @@ public sealed class HistoryViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>The past days are about to be read again, so the rows on screen are about to be replaced.</summary>
+    internal event EventHandler? Refreshing;
+
     /// <summary>The months that are shown, newest first.</summary>
     public ObservableCollection<PastMonth> Months { get; } = [];
 
@@ -53,30 +56,12 @@ public sealed class HistoryViewModel : ObservableObject
 
     public bool IsShowingDays => _day is null;
 
-    /// <summary>Shows a past day's list. Does nothing for a day that is not a past day.</summary>
-    public void Open(DateOnly day)
-    {
-        if (_firstDay is { } first && day >= first && day < _today)
-        {
-            Day = new PastDayViewModel(_checklist.GetDay(day), _today, hasPrevious: day > first, hasNext: day < _today.AddDays(-1));
-        }
-    }
+    /// <summary>Shows a past day's list, or the days to pick from when the day is not a past day.</summary>
+    public void Open(DateOnly day) =>
+        Day = _firstDay is { } first && day >= first && day < _today ? new PastDayViewModel(_checklist.GetDay(day), _today) : null;
 
-    /// <summary>Shows the day before the picked day.</summary>
-    public void OpenPreviousDay() => Step(-1);
-
-    /// <summary>Shows the day after the picked day.</summary>
-    public void OpenNextDay() => Step(+1);
-
-    /// <summary>Goes back to the days to pick from, with the month of the picked day among them.</summary>
-    public void BackToDays()
-    {
-        if (Day is { } day)
-        {
-            ShowMonthsThrough(day.Day);
-            Day = null;
-        }
-    }
+    /// <summary>Goes back to the days to pick from.</summary>
+    public void BackToDays() => Day = null;
 
     /// <summary>Shows <see cref="MonthsPerPage"/> more months.</summary>
     public void ShowOlderDays() => ShowMonths(Months.Count + MonthsPerPage);
@@ -87,6 +72,7 @@ public sealed class HistoryViewModel : ObservableObject
     /// <summary>Reads the past days again, which changes them when a new day has started.</summary>
     internal void Refresh()
     {
+        Refreshing?.Invoke(this, EventArgs.Empty);
         _today = _checklist.Today;
         var culture = CultureInfo.CurrentCulture;
         var days = _checklist.GetPastDays();
@@ -99,31 +85,17 @@ public sealed class HistoryViewModel : ObservableObject
                     month.First().Day.ToString("MMMM yyyy", culture),
                     [.. month.Select(d => new PastDayRow(d, _today))])),
         ];
-        var shown = Math.Max(Months.Count, MonthsPerPage);
+        // A month that was shown stays shown when a new month joins above it.
+        var shown = Months.Count == 0 ? 0 : _allMonths.Count(m => m.Days[0].Day >= Months[^1].Days[^1].Day);
         Months.Clear();
-        ShowMonths(shown);
+        ShowMonths(Math.Max(shown, MonthsPerPage));
         Changed(nameof(HasNoDays));
 
         // The picked day stays open while it is still a past day, which it is unless the clock was set back.
         if (Day is { } picked)
         {
-            Day = null;
             Open(picked.Day);
         }
-    }
-
-    private void Step(int days)
-    {
-        if (Day is { } day)
-        {
-            Open(day.Day.AddDays(days));
-        }
-    }
-
-    private void ShowMonthsThrough(DateOnly day)
-    {
-        var index = _allMonths.FindIndex(m => m.Days.Any(d => d.Day == day));
-        ShowMonths(Math.Max(Months.Count, index + 1));
     }
 
     private void ShowMonths(int count)

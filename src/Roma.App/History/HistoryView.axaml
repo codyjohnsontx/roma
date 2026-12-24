@@ -69,7 +69,7 @@
       <!-- The picked day, read-only -->
       <Panel IsVisible="{Binding !IsShowingDays}">
         <StackPanel Spacing="{DynamicResource RomaSectionGap}" DataContext="{Binding Day}" x:DataType="history:PastDayViewModel">
-          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="{DynamicResource RomaGap}">
+          <Grid RowDefinitions="Auto,Auto,Auto">
             <Button Name="BackToDays" Classes="quiet" Click="OnBackToDays" HorizontalAlignment="Left" Margin="{DynamicResource RomaLeadingButtonMargin}"
                     AutomationProperties.Name="Back to past days">
               <StackPanel Orientation="Horizontal" Spacing="{DynamicResource RomaSmallGap}">
@@ -77,21 +77,10 @@
                 <TextBlock Text="Past days" />
               </StackPanel>
             </Button>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="{DynamicResource RomaTrailingButtonMargin}">
-              <Button Name="PreviousDay" Classes="quiet icon" Click="OnPreviousDay" IsEnabled="{Binding HasPrevious}"
-                      AutomationProperties.Name="Previous day" ToolTip.Tip="Previous day">
-                <Path Classes="icon" Data="{DynamicResource RomaPreviousIcon}" />
-              </Button>
-              <Button Name="NextDay" Classes="quiet icon" Click="OnNextDay" IsEnabled="{Binding HasNext}"
-                      AutomationProperties.Name="Next day" ToolTip.Tip="Next day">
-                <Path Classes="icon" Data="{DynamicResource RomaNextIcon}" />
-              </Button>
-            </StackPanel>
-            <!-- Read out when it changes, so stepping from day to day says which day is showing. -->
-            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Name="PastDate" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap"
-                       AutomationProperties.HeadingLevel="1" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Grid.Row="1" Name="PastDate" Classes="title" Text="{Binding DateText}" TextWrapping="Wrap"
+                       AutomationProperties.HeadingLevel="1" />
             <!-- Under the date, not beside it as today's progress is: with the logged time it is too long to share a line at the smallest size. -->
-            <app:SpokenTextBlock Grid.Row="2" Grid.ColumnSpan="2" Name="PastProgress" Classes="muted" Text="{Binding ProgressText}" TextWrapping="Wrap"
+            <app:SpokenTextBlock Grid.Row="2" Name="PastProgress" Classes="muted" Text="{Binding ProgressText}" TextWrapping="Wrap"
                                  IsVisible="{Binding !IsEmpty}" AutomationProperties.Name="{Binding SpokenProgress}" />
           </Grid>
 

@@ -24,17 +24,15 @@ public sealed partial class Checklist
 
     /// <summary>
     /// Counts a time entry. An entry counts for its own <see cref="TimeEntry.Day"/>, the day its timer was started on,
-    /// whatever the clock says now. Adding an entry with an id that is already here replaces it, so it never counts twice.
+    /// whatever the clock says now. An entry with an id that is already here is ignored, so it never counts twice.
     /// </summary>
     public void AddTimeEntry(TimeEntry entry)
     {
-        if (_timeEntries.TryGetValue(entry.Id, out var before))
+        if (_timeEntries.TryAdd(entry.Id, entry))
         {
-            AddLogged(before, -before.Seconds);
+            var key = (entry.ItemKind, entry.ItemId, entry.Day);
+            _loggedSeconds[key] = _loggedSeconds.GetValueOrDefault(key) + entry.Seconds;
         }
-
-        _timeEntries[entry.Id] = entry;
-        AddLogged(entry, entry.Seconds);
     }
 
     /// <summary>The first day of the week that <paramref name="day"/> is in.</summary>
@@ -95,11 +93,5 @@ public sealed partial class Checklist
         }
 
         return new RoutineStreak(daysDone, weekSeconds);
-    }
-
-    private void AddLogged(TimeEntry entry, int seconds)
-    {
-        var key = (entry.ItemKind, entry.ItemId, entry.Day);
-        _loggedSeconds[key] = _loggedSeconds.GetValueOrDefault(key) + seconds;
     }
 }
