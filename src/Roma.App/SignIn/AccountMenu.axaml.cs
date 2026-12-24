@@ -2,7 +2,6 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 
 namespace Roma.App.SignIn;
 
@@ -36,14 +35,10 @@ public partial class AccountMenu : UserControl
         }
     }
 
-    private void OnOpened(object? sender, EventArgs e)
-    {
-        // The menu focuses its first button by itself, but without the ring that shows a keyboard user where they are.
-        if (Open.Classes.Contains(":focus-visible"))
-        {
-            Dispatcher.UIThread.Post(() => (_account!.IsSignedOut ? SignIn : Message.IsEffectivelyVisible && _account.CanTryAgain ? TryAgain : SignOut).Focus(NavigationMethod.Tab));
-        }
-    }
+    // Right after this the menu focuses its first button by itself, without the ring that shows a keyboard user where
+    // they are. A button that already has the focus keeps it as it is, so this comes first and not later.
+    private void OnOpened(object? sender, EventArgs e) =>
+        (_account!.IsSignedOut ? SignIn : _account is { CanTryAgain: true, Message: not null } ? TryAgain : SignOut).Focus(MainView.FocusMethod(this));
 
     // The notice in the list takes over from here, so the menu gets out of the way.
     private async void OnSignIn(object? sender, RoutedEventArgs e)
