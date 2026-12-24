@@ -111,13 +111,6 @@ public sealed class DayListViewModel : ObservableObject
             return false;
         }
 
-        foreach (var item in Sections.SelectMany(s => s.Items))
-        {
-            item.IsAskingDelete = false;
-        }
-
-        // The picker was opened from a row of the day that is over.
-        Picker = null;
         Refresh();
         return true;
     }
@@ -420,6 +413,16 @@ public sealed class DayListViewModel : ObservableObject
     private void Refresh()
     {
         var list = Checklist.GetToday();
+        if (list.Day != _day)
+        {
+            // The picker and the delete questions were opened from rows of the day that is over.
+            Picker = null;
+            foreach (var item in Sections.SelectMany(s => s.Items))
+            {
+                item.IsAskingDelete = false;
+            }
+        }
+
         _day = list.Day;
         DateText = list.Day.ToString("dddd, MMMM d", CultureInfo.CurrentCulture);
         ProgressText = list.TotalCount == 0

@@ -497,6 +497,44 @@ public sealed class TimerBarTests : ScreenTest
     }
 
     [AvaloniaTheory]
+    [InlineData("Timer for Stretch")]
+    [InlineData("Delete Stretch")]
+    public void Sleeping_into_a_new_day_with_a_timer_running_closes_what_was_open_on_a_row_of_the_day_before(string opened)
+    {
+        SeedDay();
+        Clock.Advance(TimeSpan.FromHours(14));
+        var screen = Start();
+        StartTimer(screen, "Study C# async");
+        screen.Click(opened);
+        Assert.True(screen.PickerTitle is not null || screen.Has<Button>("Remove Stretch from today only"));
+
+        // Asleep from 11 PM to 9 AM.
+        Pass(screen, TimeSpan.FromHours(10));
+
+        Assert.Equal("Wednesday, December 23", screen.Date);
+        Assert.Null(screen.PickerTitle);
+        Assert.False(screen.Has<Button>("Remove Stretch from today only"));
+        Assert.Equal("[ ] Stretch | every day", screen.Items("Personal")[1]);
+    }
+
+    [AvaloniaFact]
+    public void Stopping_the_timer_as_a_new_day_starts_closes_a_delete_question_of_the_day_before()
+    {
+        SeedDay();
+        Clock.Advance(TimeSpan.FromHours(18.75));
+        var screen = Start();
+        StartTimer(screen, "Study C# async");
+        screen.Click("Delete Stretch");
+        Quiet(screen);
+        Clock.Advance(TimeSpan.FromMinutes(20));
+
+        screen.Click("Stop the timer");
+
+        Assert.Equal("Wednesday, December 23", screen.Date);
+        Assert.False(screen.Has<Button>("Remove Stretch from today only"));
+    }
+
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public void Using_a_row_that_is_gone_once_the_list_can_be_read_again_only_takes_the_row_away(bool delete)
