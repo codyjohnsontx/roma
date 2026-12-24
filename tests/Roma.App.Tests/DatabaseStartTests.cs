@@ -32,4 +32,13 @@ public sealed class DatabaseStartTests : IDisposable
         Assert.Contains(path, Assert.IsType<SelectableTextBlock>(window.Content).Text);
         Assert.Equal("This is not a database.", File.ReadAllText(path));
     }
+
+    [Fact]
+    public void The_desktop_app_does_not_ship_the_Postgres_driver()
+    {
+        var packages = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Roma.App.Tests.deps.json"));
+
+        Assert.Contains("Sqlite", packages);
+        Assert.DoesNotContain("Npgsql", packages, StringComparison.OrdinalIgnoreCase);
+    }
 }

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The sync server. Built from Roma.Server.slnx and packed by the Dockerfile at the root. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Roma.Core\Roma.Core.csproj" />
+    <ProjectReference Include="..\Roma.Data\Roma.Data.csproj" />
+  </ItemGroup>
+</Project>
