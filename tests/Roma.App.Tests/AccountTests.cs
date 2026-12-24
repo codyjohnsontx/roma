@@ -699,7 +699,7 @@ public sealed class AccountTests
         var browser = new TaskCompletionSource<bool>();
         var account = NewAccount(_ => browser.Task);
         var screen = new HeldThread();
-        var starting = screen.Begin(account.Start);
+        var starting = screen.Begin(account.Start, _store);
         await Until(() => screen.IsWaiting);
         var signingIn = account.SignIn();
         await Until(() =>
