@@ -11,7 +11,7 @@ namespace Roma.App.Tests;
 
 /// <summary>
 /// The sign-in routes of Roma's server, in this process and with its rules: PKCE, codes that work once, and refresh
-/// tokens that work once and end the sign-in when used again. It also plays the browser of a person who signs in.
+/// tokens that work once and end the sign-in when used again. Its sync routes take everything and hold nothing. It also plays the browser of a person who signs in.
 /// </summary>
 internal sealed class FakeServer : HttpMessageHandler
 {
@@ -49,6 +49,9 @@ internal sealed class FakeServer : HttpMessageHandler
 
     /// <summary>When set, requests to the revoke route wait for it.</summary>
     public TaskCompletionSource? HoldRevoke { get; set; }
+
+    /// <summary>When set, requests to the sync routes wait for it.</summary>
+    public TaskCompletionSource? HoldSync { get; set; }
 
     public int Refreshes { get; private set; }
 
@@ -89,7 +92,7 @@ internal sealed class FakeServer : HttpMessageHandler
     {
         Assert.Equal(Address.Host, request.RequestUri!.Host);
         var path = request.RequestUri.AbsolutePath;
-        var hold = path == "/connect/token" ? Hold : path == "/connect/revoke" ? HoldRevoke : null;
+        var hold = path == "/connect/token" ? Hold : path == "/connect/revoke" ? HoldRevoke : path.StartsWith("/sync/", StringComparison.Ordinal) ? HoldSync : null;
         lock (Requests)
         {
             Requests.Add(path);
@@ -181,48 +184,4 @@ internal sealed class FakeServer : HttpMessageHandler
     }
 
     private static (HttpStatusCode Status, string Body) Refused => (HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""");
-}
-
-/// <summary>Stands in for the system's keyring, which the tests never touch.</summary>
-internal sealed class FakeTokenStore : ITokenStore
-{
-    private readonly SemaphoreSlim _lock = new(1);
-
-    public string? Text { get; set; }
-    public bool CannotRead { get; set; }
-    public bool CannotWrite { get; set; }
-    public bool CannotClear { get; set; }
-
-    /// <summary>The texts written, oldest first.</summary>
-    public List<string> Written { get; } = [];
-
-    public string? Read() => CannotRead ? throw new TokenStoreException() : Text;
-
-    public void Write(string text)
-    {
-        if (CannotWrite)
-        {
-            throw new TokenStoreException();
-        }
-
-        Text = text;
-        Written.Add(text);
-    }
-
-    public void Clear()
-    {
-        if (CannotClear)
-        {
-            throw new TokenStoreException();
-        }
-
-        Text = null;
-    }
-
-    public IDisposable? TryLock() => _lock.Wait(0) ? new Release(_lock) : null;
-
-    private sealed class Release(SemaphoreSlim held) : IDisposable
-    {
-        public void Dispose() => held.Release();
-    }
 }

@@ -3,7 +3,7 @@
              xmlns:sync="using:Roma.App.Sync"
              x:Class="Roma.App.Sync.SyncNotice"
              x:DataType="sync:Syncer">
-  <Border Classes="notice">
+  <Border Classes="notice" Classes.news="{Binding IsNews}">
     <StackPanel Spacing="{DynamicResource RomaGap}">
       <TextBlock Name="SyncProblem" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
       <WrapPanel ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">

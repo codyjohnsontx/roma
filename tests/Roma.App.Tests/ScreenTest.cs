@@ -31,7 +31,7 @@ public abstract class ScreenTest : IDisposable
     public void Dispose()
     {
         _window?.Close();
-        Directory.Delete(_folder, recursive: true);
+        TempFolder.Delete(_folder);
         GC.SuppressFinalize(this);
     }
 

@@ -1,11 +1,15 @@
 <Solution>
-  <!-- The server and the projects it shares with the desktop app, which has its own solution, Roma.slnx. -->
+  <!-- The server and the projects it shares with the desktop app, which has its own solution, Roma.slnx.
+       Roma.Sync.Tests runs the app against the server, so the app is built here too. -->
   <Folder Name="/src/">
     <Project Path="src/Roma.Core/Roma.Core.csproj" />
     <Project Path="src/Roma.Data/Roma.Data.csproj" />
+    <Project Path="src/Roma.Storage/Roma.Storage.csproj" />
+    <Project Path="src/Roma.App/Roma.App.csproj" />
     <Project Path="src/Roma.Server/Roma.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Roma.Server.Tests/Roma.Server.Tests.csproj" />
+    <Project Path="tests/Roma.Sync.Tests/Roma.Sync.Tests.csproj" />
   </Folder>
 </Solution>

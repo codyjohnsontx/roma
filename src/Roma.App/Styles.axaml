@@ -75,6 +75,10 @@
     <Setter Property="CornerRadius" Value="{DynamicResource RomaSectionRadius}" />
     <Setter Property="Padding" Value="{DynamicResource RomaMenuPadding}" />
   </Style>
+  <!-- A notice that only tells what happened and needs nothing. -->
+  <Style Selector="Border.notice.news">
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaLineBrush}" />
+  </Style>
   <Style Selector="Border.row">
     <Setter Property="BorderBrush" Value="{DynamicResource RomaRowLineBrush}" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />

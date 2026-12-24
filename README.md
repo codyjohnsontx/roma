@@ -8,18 +8,18 @@ Clicking an item's title opens the timer picker: a countdown or focus rounds wit
 
 **Past days** in the header opens the days before today, newest first. Picking one shows its list read-only: what was checked, and the focus time logged for each item. Each "every day" item in today's list also shows a line such as "5 of 7 days, 2h 30m". The first part is the days it was checked among today and the six days before. The second is its focus time this week, from the first day of the week of your computer's language and region settings through today. Days change at 4:00 AM here too, and a timer's time counts for the day the timer was started on. When an item has no focus time this week the line shows the days alone, such as "5 of 7 days". The line changes as soon as a timer stops or finishes. The timer bar stays at the bottom of the window while the past days are open, and Pause and Stop work from there too.
 
-The app can also sign in to a Roma server with Google, but that part is off until a build is given a [server address](#sign-in).
+The app can also sign in to a Roma server with Google and [sync the list](#sync-between-computers) between computers, but that part is off until a build is given a [server address](#sign-in).
 
-Running with the window closed, the tray, the menu bar and alerts are not built yet, and neither is sync. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
+Running with the window closed, the tray, the menu bar and alerts are not built yet. Neither is anything that shows another computer's running timer. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
 
 ## Project layout
 
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
-- `Roma.Server.slnx` holds the server and the projects it shares with the app, so building the app never builds the server.
+- `Roma.Server.slnx` holds the server, the projects it shares with the app, and the tests that run the app against the server, so building the app never builds the server.
 - `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` (with the history counting: streaks, weekly time and past days), the timer engine in `Timers/`, and how synced rows merge in `Sync/`. No Avalonia or operating system references.
 - `src/Roma.Data`: how the synced rows map to tables, through EF Core. The app and the server share it, so it references no database driver.
-- `src/Roma.Storage`: the app's local SQLite database, with its migrations.
-- `src/Roma.App`: screens shared by every platform, the day list in `Days/` and the past days in `History/`. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look. `SignIn/` holds the sign-in and the account menu.
+- `src/Roma.Storage`: the app's local SQLite database, with its migrations and the queue of changes to send.
+- `src/Roma.App`: screens shared by every platform, the day list in `Days/` and the past days in `History/`. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look. `SignIn/` holds the sign-in and the account menu, and `Sync/` holds what syncs the list and shows how that stands.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `src/Roma.Server`: the sync server (ASP.NET Core): sign-in, push and pull, and the same tables on Postgres with their migrations.
@@ -27,6 +27,7 @@ Running with the window closed, the tray, the menu bar and alerts are not built 
 - `tests/Roma.Storage.Tests`: storage tests on temporary database files.
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`) that click and type in the real window on a temporary database, and sign-in tests with a fake server and a fake keyring. One test uses a real gnome-keyring on its own D-Bus, and is skipped where `/usr/bin` lacks `dbus-daemon`, `dbus-send` or `gnome-keyring-daemon`.
 - `tests/Roma.Server.Tests`: server tests, some of them on a real Postgres server.
+- `tests/Roma.Sync.Tests`: several copies of the app, each in its own window with its own database, clock and connection, that sync through the real server code and Postgres in one process.
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
 ## Building it yourself
@@ -63,7 +64,7 @@ dotnet ef migrations add <Name> --project src/Roma.Storage
 
 ## Sign-in
 
-Roma is a complete app with nobody signed in. Signing in will let a server sync the list between computers, which is not built yet.
+Roma is a complete app with nobody signed in. Signing in lets a server [sync the list](#sync-between-computers) between computers.
 
 The server's address is the `RomaServerAddress` property in `src/Roma.App/Roma.App.csproj`. It is empty, and while it is empty the app shows no sign-in and makes no network call. To turn sign-in on for every build, CI builds included, put the address there and commit it:
 
@@ -77,14 +78,28 @@ With an address set, the day list has an account button at the top right:
 
 1. **Sign in with Google** opens the system browser at the server and waits up to 5 minutes on `http://127.0.0.1:<any free port>/` for it to come back. The list keeps working meanwhile, and **Cancel** ends the wait. Someone the server does not let in sees that in the browser.
 2. The menu shows the email the server gave. The app refreshes the sign-in at each start, because the server ends one that has not been used for 14 days.
-3. If the server cannot be reached, the menu says so and the person stays signed in. Only when the server refuses the sign-in does Roma ask for a new one.
+3. The menu shows how sync stands. If the server cannot be reached, it says so and the person stays signed in. Only when the server refuses the sign-in does Roma ask for a new one.
 4. **Sign out** clears this computer and ends the sign-in on the server. Offline it still clears this computer. If the sign-in can be neither removed here nor ended on the server, the person stays signed in and the menu says so.
 
 The sign-in is kept in the Keychain on a Mac, in the file `sign-in.bin` encrypted with DPAPI on Windows, and in the system keyring (libsecret) on Linux. If that storage cannot be used, Roma keeps the sign-in in memory only, says so in the menu, and needs a new sign-in after each start. Signing in or out then still tries to clear what that storage held. It never writes a plain file. The empty file `sign-in.lock` beside the database keeps two copies of Roma from refreshing at once.
 
+## Sync between computers
+
+While somebody is signed in, the app keeps the list the same on all of their computers. The list always works from the local database, so nothing on the screen waits for the network. Without a sign-in there is no request and no status.
+
+- **When.** At the start, 3 seconds after a change, every 5 minutes, and when the computer wakes from sleep. One sync runs at a time. It sends what waits and then fetches what is new. When the server cannot be reached, the app tries again after 15 seconds and then more and more slowly, up to every 5 minutes.
+- **Changes wait safely.** A row is marked as waiting in the same transaction as the change itself. It stays so until the server has said that it stored that very version of the row, so a lost reply, a restart or another change in between loses nothing.
+- **Status.** The account menu shows "Synced 2 min ago", "Syncing", "Waking server", "Offline" or what is wrong, with **Try again** where that helps. "Waking server" means that there has been no answer for 3 seconds: a free host lets the server sleep, and waking it can take a minute. The day list shows a message only when there is something to know or decide.
+- **Changes from another computer** appear without closing an open timer picker, moving the keyboard focus or losing typed text. If the item of an open picker is gone, the picker says so.
+- **First sign-in.** The list on the computer and the one on the server are joined. Two sections with the same name stay two sections.
+- **Another account.** A list belongs to the first account it was synced with. When somebody else signs in on that computer, nothing is synced and nothing is mixed. The day list asks whether to sign out or to add this computer's list to the account that is signed in now.
+- **Timers.** Another computer's timer is stored but not shown yet, and this computer never finishes it or logs time for it. When timers were started on two computers, the first to reach the server goes on. The other one is stopped, its time is logged, and the day list says why.
+
+What the app does for each answer of the server is in the [table below](#sync). Reasons go to the .NET trace log, never with the text of an item.
+
 ## Server
 
-The server signs people in and syncs the app's data between their computers. It is not deployed anywhere, and the app does not use it yet.
+The server signs people in and syncs the app's data between their computers. It is not deployed anywhere.
 
 It reads its settings from environment variables. If one is missing or cannot be used, the server does not start, and the error names it.
 
@@ -177,7 +192,7 @@ ROMA_TEST_POSTGRES="Host=localhost;Username=postgres;Password=postgres" dotnet t
 docker stop roma-postgres
 ```
 
-In the sign-in and sync tests the server runs unchanged and only Google's replies are fake. The fake is part of the test project, and no setting of the server can turn it on.
+In the sign-in and sync tests, those of the app included, the server runs unchanged and only Google's replies are fake. The fake is part of the test project, and no setting of the server can turn it on.
 
 To build the container image and run it with the variables above in a file named `server.env`, one `NAME=value` on each line:
 
