@@ -631,7 +631,8 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
     {
         // A timer counts whole milliseconds, so the wait is rounded up. Otherwise it could fire just too early, over and over.
         var left = TimeSpan.FromMilliseconds(Math.Ceiling((TimerReading.PausedShowsFor - (Clock.UtcNow - pausedAtUtc)).TotalMilliseconds));
-        return left < LongestDayCheckWait ? left : LongestDayCheckWait;
+        // The clock has moved on since the timer was read, so the time can be up already. A timer refuses a negative wait.
+        return left < TimeSpan.Zero ? TimeSpan.Zero : left < LongestDayCheckWait ? left : LongestDayCheckWait;
     }
 
     /// <summary>
