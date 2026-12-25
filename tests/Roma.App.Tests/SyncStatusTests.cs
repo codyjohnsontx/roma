@@ -134,6 +134,64 @@ public sealed class SyncStatusTests : ScreenTest
     }
 
     [AvaloniaFact]
+    public async Task Started_offline_the_server_is_asked_once_until_the_next_try_is_due()
+    {
+        await SignedIn();
+        Quit();
+        _server.Offline.Add("*");
+        var requests = _server.Requests.Count;
+
+        var screen = Start();
+        await Until(screen, SyncStatus.Offline);
+
+        Assert.Equal(["/health"], _server.Requests.Skip(requests));
+        Pass(screen, TimeSpan.FromSeconds(15));
+        await Until(screen, SyncStatus.Offline);
+        Assert.Equal(["/health", "/health"], _server.Requests.Skip(requests));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sign_in_cancelled_while_the_keyring_saves_it_never_signs_in_and_sends_nothing(bool cannotClear)
+    {
+        WithServer();
+        Seed(list => list.AddSection("Work"));
+        var screen = Start();
+        var hasSignedIn = false;
+        _account!.PropertyChanged += (_, _) => hasSignedIn |= _account.IsSignedIn;
+        var hold = _store.HoldWrite = new ManualResetEventSlim();
+        var signingIn = _account.SignIn();
+        await Task.Run(() => Assert.True(_store.IsWriting.Wait(TimeSpan.FromSeconds(10))), TestContext.Current.CancellationToken);
+
+        _account.CancelSignIn();
+        _store.CannotClear = cannotClear;
+        if (cannotClear)
+        {
+            _server.Offline.Add("/connect/revoke");
+        }
+
+        hold.Set();
+        await signingIn;
+        screen.Settle();
+
+        Assert.False(hasSignedIn);
+        Assert.True(_account.IsSignedOut);
+        Assert.DoesNotContain(_server.Requests, r => r.StartsWith("/sync", StringComparison.Ordinal));
+        if (cannotClear)
+        {
+            // The sign-in is still there, so the person has to know.
+            Assert.Contains("the next start will use it", _account.Message);
+        }
+        else
+        {
+            Assert.Null(_account.Message);
+            Assert.Null(_store.Text);
+            Assert.Null(_server.RefreshToken);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task A_message_can_be_closed_with_the_keyboard_and_comes_back_only_for_new_trouble()
     {
         var screen = await SignedIn();

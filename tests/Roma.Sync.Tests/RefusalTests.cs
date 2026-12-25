@@ -242,6 +242,33 @@ public sealed class RefusalTests : SyncTest
     }
 
     [AvaloniaFact]
+    public async Task A_corrected_clock_lets_a_later_change_from_elsewhere_win_on_both()
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.Clock.Advance(TimeSpan.FromHours(2));
+        // Little enough for the server to accept it.
+        windows.Clock.Advance(TimeSpan.FromMinutes(2));
+        Rename(mac, "Office");
+        Rename(windows, "Job");
+        await windows.Syncs();
+        // Fetches the other name, which loses to the wrong time.
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+        Assert.Equal(["Office 0/0"], mac.Screen.Sections);
+
+        mac.Clock.Advance(TimeSpan.FromHours(-2));
+        await AllAgree(mac, windows);
+
+        Assert.Equal(["Job 0/0"], mac.Screen.Sections);
+
+        static void Rename(Computer computer, string name)
+        {
+            computer.Screen.Click("Rename Work");
+            computer.Screen.Replace("New name for Work", name);
+            computer.Screen.Click("Save the name");
+        }
+    }
+
+    [AvaloniaFact]
     public async Task A_clock_that_is_behind_loses_no_change()
     {
         var (mac, windows) = await TwoComputers();
@@ -267,6 +294,84 @@ public sealed class RefusalTests : SyncTest
 
         Assert.False(mac.Sync.HasNotice);
         Assert.Equal(2, Count(mac, Push));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_timer_started_while_the_one_before_is_refused_stops_only_when_it_is_refused_too(bool isRefusedToo)
+    {
+        var (mac, _) = await TwoComputers();
+        mac.AddItem("Work", "Write report");
+        mac.AddItem("Work", "Stretch");
+        await mac.Syncs();
+        mac.StartTimer("Write report");
+        var arrived = new TaskCompletionSource();
+        var goOn = new TaskCompletionSource();
+        mac.Wire.Before = async (path, _) =>
+        {
+            if (path != Push)
+            {
+                return null;
+            }
+
+            var isFirst = arrived.TrySetResult();
+            await goOn.Task;
+            var hasRunning = mac.Wire.Pushes.Last().Rows.Any(r => r.Table == nameof(TimerRun) && r.Fields["State"].Value.ToString() == nameof(TimerRunState.Running));
+            return isFirst || (isRefusedToo && hasRunning) ? Wire.Refusal(HttpStatusCode.Conflict, SyncErrors.TimerRunning) : null;
+        };
+        var syncing = mac.TriesToSync();
+        await arrived.Task;
+        mac.Pass(TimeSpan.FromSeconds(1));
+        mac.Screen.Click("Stop the timer");
+        mac.StartTimer("Stretch");
+        goOn.SetResult();
+
+        Assert.Equal(SyncStatus.Synced, await syncing);
+
+        Assert.Equal(isRefusedToo, mac.Sync.HasNotice);
+        Assert.Equal([TimerRunState.Stopped, isRefusedToo ? TimerRunState.Stopped : TimerRunState.Running], mac.Timers().Select(t => t.State));
+        Assert.Equal(isRefusedToo, mac.Screen.TimerBar is null);
+    }
+
+    [AvaloniaFact]
+    public async Task A_refused_timer_of_a_second_copy_that_was_closed_is_stopped_and_logged()
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.AddItem("Work", "Write report");
+        mac.AddItem("Work", "Stretch");
+        await AllAgree(mac, windows);
+        var copy = await SecondCopy(windows);
+        mac.StartTimer("Write report");
+        await mac.Syncs();
+        windows.Wire.IsCut = true;
+        copy.Wire.IsCut = true;
+        copy.StartTimer("Stretch");
+        copy.Quit();
+        windows.Pass(TimeSpan.FromMinutes(2));
+        await windows.TriesToSync();
+        Assert.Null(windows.Screen.TimerBar);
+        windows.Wire.IsCut = false;
+
+        await windows.Syncs();
+
+        Assert.Contains("already running on another", windows.Sync.Notice);
+        Assert.Null(windows.Screen.TimerBar);
+        Assert.Equal(120, Assert.Single(windows.TimeEntries()).Seconds);
+        Assert.Equal([TimerRunState.Running, TimerRunState.Stopped], windows.Timers().Select(t => t.State).Order());
+    }
+
+    [AvaloniaFact]
+    public async Task A_refused_item_of_a_second_copy_is_shown()
+    {
+        var (_, windows) = await TwoComputers();
+        var copy = await SecondCopy(windows);
+        copy.AddItem("Work", "Call the bank");
+        AnswerPushes(windows, p => Wire.Refusal(HttpStatusCode.BadRequest, SyncErrors.InvalidValue, p.Rows[0], "Title"));
+
+        Assert.Equal(SyncStatus.Problem, await windows.TriesToSync());
+
+        Assert.Equal(["[ ] Call the bank"], windows.Screen.Items("Work"));
     }
 
     [AvaloniaFact]
@@ -319,6 +424,8 @@ public sealed class RefusalTests : SyncTest
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(HttpStatusCode.ServiceUnavailable)]
     [InlineData(HttpStatusCode.NotFound)]
+    // A page of the host in front of the server, which stored nothing.
+    [InlineData(HttpStatusCode.OK)]
     public async Task Server_trouble_keeps_the_changes_and_tries_again_more_and_more_slowly(HttpStatusCode status)
     {
         var (mac, windows) = await TwoComputers();
