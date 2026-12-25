@@ -474,6 +474,7 @@ public sealed class Syncer : ObservableObject
             catch (SyncRefusedException e) when (e.Error.Error != SyncErrors.NotAllowed)
             {
                 Log(e.Error);
+                _isScreenBehind = true;
                 var row = batch.Rows.Count == 1 ? batch.Rows[0] : batch.Rows.FirstOrDefault(r => r.Id == e.Error.Id && r.Table.Name == e.Error.Table);
                 switch (e.Error.Error)
                 {
@@ -494,7 +495,7 @@ public sealed class Syncer : ObservableObject
                         return SyncStatus.WrongClock;
                     case SyncErrors.TimerRunning when RunningTimer(batch) is { } timer && timer != refusedTimer:
                         refusedTimer = timer;
-                        if (Screen?.StopTimer(timer) == true)
+                        if (Screen is { } screen && (screen.StopTimer(timer) || (screen.ShowPulled() && screen.StopTimer(timer))))
                         {
                             _hasStoppedTimer = true;
                             NoticeChanged();
@@ -554,7 +555,7 @@ public sealed class Syncer : ObservableObject
                 }
 
                 var result = await Task.Run(() => _store.ApplyPull(accountId, list.Since, page), CancellationToken.None);
-                _isScreenBehind |= result == PullResult.Changed;
+                _isScreenBehind |= result == PullResult.Changed || (result == PullResult.NothingNew && page.Rows.Count > 0);
                 if (result == PullResult.Outdated)
                 {
                     if (++outdated == 5)
