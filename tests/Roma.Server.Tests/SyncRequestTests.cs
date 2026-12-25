@@ -85,6 +85,12 @@ public class SyncRequestTests : SyncTest
         }
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/sync/pull?since=0", Cancel)).StatusCode);
+        // The right token counts only in the header, not in the address or in a form.
+        var inAddress = "?access_token=" + Uri.EscapeDataString(access);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/sync/pull" + inAddress + "&since=0", Cancel)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("/sync/push" + inAddress, null, Cancel)).StatusCode);
+        using var form = new FormUrlEncodedContent([new("access_token", access)]);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("/sync/push", form, Cancel)).StatusCode);
         Assert.Empty(await new Device(browser, access).Pull());
     }
 

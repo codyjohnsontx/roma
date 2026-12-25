@@ -89,10 +89,10 @@ Sign-in works only over HTTPS. Behind a host that handles HTTPS itself, set `ASP
 
 ### Sync
 
-Both routes need the access token in an `Authorization: Bearer` header, and give only the rows of the person it belongs to. The message types are in `src/Roma.Core/Sync`, for the app and the server.
+Both routes need the access token in an `Authorization: Bearer` header, not in the address or a form, and give only the rows of the person it belongs to. The message types are in `src/Roma.Core/Sync`, for the app and the server.
 
 - `POST /sync/push` takes `{"deviceId": ..., "rows": [...]}` with at most 500 rows and 1 MiB. It stores all of the rows or none, and replies 204. Sending the same push again changes nothing, so the app can repeat one whose reply never came.
-- `GET /sync/pull?since=<version>` replies `{"rows": [...], "serverVersion": ..., "hasMore": ...}` with at most 500 rows stored after that version, deleted ones included. The first pull uses 0, and each later one uses the last `serverVersion`. While `hasMore` is true, pull again. The app's own rows come back too, because another device's change may be merged into them.
+- `GET /sync/pull?since=<version>` replies `{"rows": [...], "serverVersion": ..., "hasMore": ...}` with at most 500 rows stored after that version, deleted ones included. A page has fewer rows when their texts are long. The first pull uses 0, and each later one uses the last `serverVersion`. While `hasMore` is true, pull again. The app's own rows come back too, because another device's change may be merged into them.
 
 `since` belongs to one account id, the `sub` of the token, which the app can read in the identity token. When a sign-in gives another `sub` than before, `since` goes back to 0. If that is because the person's account was made again, the app then also pushes everything. It cannot wait for `unknown_version`, because the new account may already have reached the old number.
 

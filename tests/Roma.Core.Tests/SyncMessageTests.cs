@@ -87,6 +87,8 @@ public class SyncMessageTests
     [InlineData("RoutineCheck", "DoneAtUtc", "\"2026-12-24T09:00:00+02:00\"", SyncErrors.InvalidValue)]
     [InlineData("TimerRun", "State", "\"Sleeping\"", SyncErrors.InvalidValue)]
     [InlineData("TimerRun", "State", "0", SyncErrors.InvalidValue)]
+    [InlineData("TimerRun", "State", "\"Paused, Stopped\"", SyncErrors.InvalidValue)]
+    [InlineData("TimerRun", "Setup", """{"kind":"Countdown, Rounds","focusMinutes":25,"breakMinutes":5,"rounds":4}""", SyncErrors.InvalidValue)]
     [InlineData("TimerRun", "Setup", "null", SyncErrors.InvalidValue)]
     [InlineData("OneOffItem", "TimerSetup", """{"kind":"Countdown","focusMinutes":601,"breakMinutes":0,"rounds":1}""", SyncErrors.InvalidValue)]
     [InlineData("OneOffItem", "TimerSetup", """{"kind":"Countdown","focusMinutes":30,"breakMinutes":5,"rounds":1}""", SyncErrors.InvalidValue)]

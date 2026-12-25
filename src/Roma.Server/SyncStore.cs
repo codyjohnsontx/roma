@@ -23,6 +23,12 @@ namespace Roma.Server;
 /// </summary>
 public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeProvider time)
 {
+    /// <summary>
+    /// Once a pull has read this many characters of text from one table, it leaves that table's other rows for the next page.
+    /// A row is always read whole, so each table can bring up to one row more than this.
+    /// </summary>
+    public const int MaxPageText = 1024 * 1024;
+
     private static readonly MethodInfo LoadTable = typeof(SyncStore).GetMethod(nameof(LoadRows), BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     /// <summary>Merges the rows into the stored ones, all or none.</summary>
@@ -43,7 +49,7 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
 
         foreach (var table in rows.GroupBy(r => r.Table))
         {
-            var stored = (await Load(table.Key, userId, cancel, ids: [.. table.Select(r => r.Id)])).ToDictionary(e => Get<Guid>(e, "Id"));
+            var stored = (await Load(table.Key, userId, cancel, ids: [.. table.Select(r => r.Id)])).Rows.ToDictionary(e => Get<Guid>(e, "Id"));
             foreach (var row in table)
             {
                 var entry = stored.GetValueOrDefault(row.Id);
@@ -64,7 +70,8 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
         await database.SaveChangesAsync(cancel);
         if (rows.Any(r => r.Table.RowType == typeof(TimerRun)))
         {
-            await CheckOneTimerRuns(userId, now, cancel);
+            // Not the time from before the lock: another timer can end while this push waits.
+            await CheckOneTimerRuns(userId, time.GetUtcNow().UtcDateTime, cancel);
         }
 
         await transaction.CommitAsync(cancel);
@@ -82,16 +89,20 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
         }
 
         List<EntityEntry> found = [];
+        // A table that stopped early can have more rows right after its last one, so the page must end there.
+        var end = long.MaxValue;
         foreach (var table in SyncTable.All.Values)
         {
-            found.AddRange(await Load(table, userId, cancel, since));
+            var (rows, stoppedEarly) = await Load(table, userId, cancel, since);
+            found.AddRange(rows);
+            end = stoppedEarly ? Math.Min(end, Version(rows[^1])) : end;
         }
 
-        var page = found.OrderBy(Version).Take(PullReply.MaxRows).ToList();
+        var page = found.Where(e => Version(e) <= end).OrderBy(Version).Take(PullReply.MaxRows).ToList();
         return new PullReply(
             [.. page.Select(e => RowMessage.From(Read(e), Version(e)))],
             page.Count > 0 ? Version(page[^1]) : since,
-            found.Count > page.Count);
+            found.Count > page.Count || end < long.MaxValue);
     }
 
     private static SyncException Refused(string error, string message, SyncRow? row = null, string? field = null) =>
@@ -135,11 +146,14 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
         }
     }
 
-    private Task<List<EntityEntry>> Load(SyncTable table, Guid userId, CancellationToken cancel, long since = 0, List<Guid>? ids = null) =>
-        (Task<List<EntityEntry>>)LoadTable.MakeGenericMethod(table.RowType).Invoke(this, [userId, since, ids, cancel])!;
+    private Task<(List<EntityEntry> Rows, bool StoppedEarly)> Load(SyncTable table, Guid userId, CancellationToken cancel, long since = 0, List<Guid>? ids = null) =>
+        (Task<(List<EntityEntry>, bool)>)LoadTable.MakeGenericMethod(table.RowType).Invoke(this, [userId, since, ids, cancel])!;
 
-    /// <summary>The rows with these ids, or without ids one more than a page of the rows above a version.</summary>
-    private async Task<List<EntityEntry>> LoadRows<T>(Guid userId, long since, List<Guid>? ids, CancellationToken cancel)
+    /// <summary>
+    /// The rows with these ids, or without ids one more than a page of the rows above a version.
+    /// The second kind stops early at a row after <see cref="MaxPageText"/>.
+    /// </summary>
+    private async Task<(List<EntityEntry> Rows, bool StoppedEarly)> LoadRows<T>(Guid userId, long since, List<Guid>? ids, CancellationToken cancel)
         where T : class
     {
         var rows = database.Set<T>().IgnoreQueryFilters().Where(r => EF.Property<Guid>(r, ServerDbContext.UserId) == userId);
@@ -148,7 +162,22 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
                 .OrderBy(r => EF.Property<long?>(r, SyncColumns.ServerVersion))
                 .Take(PullReply.MaxRows + 1)
             : rows.Where(r => ids.Contains(EF.Property<Guid>(r, "Id")));
-        return [.. (await rows.ToListAsync(cancel)).Select(r => (EntityEntry)database.Entry(r))];
+
+        List<EntityEntry> loaded = [];
+        var text = 0L;
+        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(cancel))
+        {
+            if (ids is null && text > MaxPageText)
+            {
+                return (loaded, true);
+            }
+
+            var entry = database.Entry(row);
+            loaded.Add(entry);
+            text += entry.Properties.Sum(p => (p.CurrentValue as string)?.Length ?? 0);
+        }
+
+        return (loaded, false);
     }
 
     private static T Get<T>(EntityEntry entry, string property) => (T)entry.Property(property).CurrentValue!;
@@ -173,6 +202,11 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
         if (row is RoutineCheck check && check.Id != RoutineCheck.IdFor(check.RoutineItemId, check.Day))
         {
             throw Refused(SyncErrors.InvalidValue, "The id of a routine check must be made from its item and day.", merged);
+        }
+
+        if (row is TimerRun run && !RunningTimer.HasPhase(run.Setup, run.PhaseIndex))
+        {
+            throw Refused(SyncErrors.InvalidValue, "The timer's setup has no such phase.", merged, nameof(TimerRun.PhaseIndex));
         }
 
         if (entry is null)

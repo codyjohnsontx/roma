@@ -236,6 +236,27 @@ public class SyncConflictTests : SyncTest
     }
 
     [Fact]
+    public async Task A_timer_must_be_in_a_phase_that_its_setup_has()
+    {
+        var laptop = await SignIn();
+        var ended = DateTime.UtcNow.AddMinutes(-10);
+        var rounds = TimerSetup.FocusRounds(25, 5, 4);
+
+        foreach (var (setup, phase) in new[] { (rounds, -1), (rounds, 7), (TimerSetup.Countdown(30), 1) })
+        {
+            var answer = await IsRefused(HttpStatusCode.BadRequest, SyncErrors.InvalidValue, await laptop.TryPush(
+                laptop.NewTimer(endsAt: ended, setup: setup, phase: phase)));
+            Assert.Equal(("TimerRun", "PhaseIndex"), (answer.Table, answer.Field));
+        }
+
+        // The last of four rounds. A later change of the phase alone is checked against the stored setup.
+        var last = laptop.NewTimer(endsAt: ended, setup: rounds, phase: 6);
+        await laptop.Push(last);
+        await IsRefused(HttpStatusCode.BadRequest, SyncErrors.InvalidValue, await laptop.TryPush(
+            laptop.Change("TimerRun", last.Id, Start.AddMinutes(1), ("PhaseIndex", 7))));
+    }
+
+    [Fact]
     public Task The_synced_fields_are_the_stored_columns() => Use(context =>
     {
         foreach (var table in SyncTable.All.Values)

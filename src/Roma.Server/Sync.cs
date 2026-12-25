@@ -21,7 +21,8 @@ public static class Sync
         {
             // The keys and the issuer are this server's own.
             options.UseLocalServer();
-            options.UseAspNetCore();
+            // Addresses end up in logs and browser history, so a token counts only in the Authorization header.
+            options.UseAspNetCore().DisableAccessTokenExtractionFromQueryString().DisableAccessTokenExtractionFromBodyForm();
             // Looks the token up, so one from a sign-in that has ended stops working at once.
             options.EnableTokenEntryValidation();
         });

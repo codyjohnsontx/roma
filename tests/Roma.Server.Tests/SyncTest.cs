@@ -37,10 +37,11 @@ public abstract class SyncTest : PostgresDatabase
 
         public SyncRow NewSection(string name) => Change("Section", Guid.NewGuid(), Start, ("Name", name), ("SortOrder", 0));
 
-        public SyncRow NewTimer(TimerRunState state = TimerRunState.Running, DateTime? endsAt = null) => Change(
+        public SyncRow NewTimer(
+            TimerRunState state = TimerRunState.Running, DateTime? endsAt = null, TimerSetup? setup = null, int phase = 0) => Change(
             "TimerRun", Guid.NewGuid(), Start,
-            ("ItemId", Guid.NewGuid()), ("ItemKind", ItemKind.OneOff), ("Setup", TimerSetup.Countdown(30)), ("StartedAtUtc", Start),
-            ("PhaseIndex", 0), ("PhaseEndsAtUtc", endsAt ?? DateTime.UtcNow.AddMinutes(20)), ("PausedTotalSeconds", 0), ("State", state));
+            ("ItemId", Guid.NewGuid()), ("ItemKind", ItemKind.OneOff), ("Setup", setup ?? TimerSetup.Countdown(30)), ("StartedAtUtc", Start),
+            ("PhaseIndex", phase), ("PhaseEndsAtUtc", endsAt ?? DateTime.UtcNow.AddMinutes(20)), ("PausedTotalSeconds", 0), ("State", state));
 
         public SyncRow NewEntry(int seconds = 60, Guid? itemId = null, Guid? id = null) => Change(
             "TimeEntry", id ?? Guid.NewGuid(), Start,
@@ -81,6 +82,7 @@ public abstract class SyncTest : PostgresDatabase
                 Assert.True(reply.StatusCode == HttpStatusCode.OK, body);
                 page = JsonSerializer.Deserialize<PullReply>(body, SyncJson.Options)!;
                 Assert.InRange(page.Rows.Count, 0, PullReply.MaxRows);
+                Assert.InRange(body.Length, 0, 6 * SyncStore.MaxPageText);
                 all.AddRange(page.Rows);
                 foreach (var row in page.Rows.Select(r => r.ToSyncRow()))
                 {

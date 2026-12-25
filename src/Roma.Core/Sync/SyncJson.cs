@@ -29,6 +29,8 @@ public static class SyncJson
             DateTime { Kind: not DateTimeKind.Utc } => throw new JsonException("The time must be in UTC and end in Z."),
             // Postgres cannot store this character.
             string text when text.Contains('\0') => throw new JsonException("The text has a null character."),
+            // The converter reads "Paused, Stopped" as the two numbers put together, which can be a third name.
+            Enum name when name.ToString() != json.GetString() => throw new JsonException("The value is not one of the names."),
             false when field.Name == SyncTable.IsDeleted => throw new JsonException("A deleted row cannot come back."),
             _ => value,
         };
@@ -49,14 +51,15 @@ public static class SyncJson
     /// <summary>Makes a setup only through its own factories, so that its limits hold.</summary>
     private sealed class TimerSetupConverter : JsonConverter<TimerSetup>
     {
-        private sealed record Parts(TimerKind Kind, int FocusMinutes, int BreakMinutes, int Rounds);
+        // The kind is plain text here, so that only the exact name of a kind equals the parts of the setup made from it.
+        private sealed record Parts(string Kind, int FocusMinutes, int BreakMinutes, int Rounds);
 
         public override TimerSetup Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
         {
             var parts = JsonSerializer.Deserialize<Parts>(ref reader, options)!;
             try
             {
-                var setup = parts.Kind == TimerKind.Countdown
+                var setup = parts.Kind == nameof(TimerKind.Countdown)
                     ? TimerSetup.Countdown(parts.FocusMinutes)
                     : TimerSetup.FocusRounds(parts.FocusMinutes, parts.BreakMinutes, parts.Rounds);
                 return ToParts(setup) == parts ? setup : throw new JsonException();
@@ -70,6 +73,6 @@ public static class SyncJson
         public override void Write(Utf8JsonWriter writer, TimerSetup setup, JsonSerializerOptions options) =>
             JsonSerializer.Serialize(writer, ToParts(setup), options);
 
-        private static Parts ToParts(TimerSetup setup) => new(setup.Kind, setup.FocusMinutes, setup.BreakMinutes, setup.Rounds);
+        private static Parts ToParts(TimerSetup setup) => new(setup.Kind.ToString(), setup.FocusMinutes, setup.BreakMinutes, setup.Rounds);
     }
 }

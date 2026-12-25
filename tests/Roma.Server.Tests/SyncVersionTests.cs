@@ -29,6 +29,23 @@ public class SyncVersionTests : SyncTest
         SameRows(laptop, desktop);
     }
 
+    [Fact]
+    public async Task Rows_with_long_texts_come_in_shorter_pages_and_none_is_skipped()
+    {
+        var (laptop, desktop) = (await SignIn(), await SignIn());
+        for (var i = 0; i < 8; i++)
+        {
+            // The sections are short, so they are all found while the items before them still wait for a later page.
+            await laptop.Push(laptop.NewItem(new string('a', 900_000)), laptop.NewSection($"{i}"));
+        }
+
+        // Pull checks the size of each page.
+        var pulled = await desktop.Pull();
+
+        Assert.Equal(Enumerable.Range(1, 16).Select(v => (long?)v), pulled.Select(r => r.ServerVersion));
+        SameRows(laptop, desktop);
+    }
+
     [Theory]
     [InlineData("", HttpStatusCode.BadRequest, SyncErrors.Malformed)]
     [InlineData("?since=", HttpStatusCode.BadRequest, SyncErrors.Malformed)]
@@ -62,6 +79,27 @@ public class SyncVersionTests : SyncTest
         var rows = await reader.Pull();
         Assert.Equal([1, 2, 3], rows.Select(r => r.ServerVersion!.Value));
         Assert.Equal("Second", reader.Row<Section>(rows[2].Id).Name);
+    }
+
+    [Fact]
+    public async Task A_timer_that_ends_while_a_push_waits_does_not_count_as_running()
+    {
+        var (laptop, desktop) = (await SignIn(), await SignIn());
+        var endsAt = DateTime.UtcNow.AddSeconds(4);
+        await laptop.Push(laptop.NewTimer(endsAt: endsAt));
+        await using var blocker = await Connect();
+        await using var transaction = await blocker.BeginTransactionAsync(Cancel);
+        await Run(blocker, "SELECT 1 FROM \"User\" FOR UPDATE");
+
+        var push = desktop.Push(desktop.NewTimer());
+        await Waiting(1);
+        while (DateTime.UtcNow <= endsAt)
+        {
+            await Task.Delay(50, Cancel);
+        }
+
+        await transaction.CommitAsync(Cancel);
+        await push;
     }
 
     [Fact]
