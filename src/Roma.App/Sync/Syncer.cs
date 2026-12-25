@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Roma.App.Days;
 using Roma.App.SignIn;
 using Roma.Core.Sync;
+using Roma.Core.Timers;
 using Roma.Storage;
 
 namespace Roma.App.Sync;
@@ -449,7 +450,7 @@ public sealed class Syncer : ObservableObject
     private async Task<SyncStatus?> Push(string accountId, CancellationToken cancel)
     {
         var maxRows = PushRequest.MaxRows;
-        var hasStoppedTimer = false;
+        Guid? refusedTimer = null;
         var hasRestamped = false;
         while (!_isPushHalted)
         {
@@ -467,6 +468,8 @@ public sealed class Syncer : ObservableObject
                     return true;
                 }, cancel);
                 await Task.Run(() => _store.MarkSent(accountId, batch.Rows), CancellationToken.None);
+                // Another open copy of Roma on this computer may have made some of these changes.
+                _isScreenBehind = true;
             }
             catch (SyncRefusedException e) when (e.Error.Error != SyncErrors.NotAllowed)
             {
@@ -489,9 +492,15 @@ public sealed class Syncer : ObservableObject
                         break;
                     case SyncErrors.ClockAhead:
                         return SyncStatus.WrongClock;
-                    case SyncErrors.TimerRunning when !hasStoppedTimer && Screen?.StopTimer() == true:
-                        hasStoppedTimer = _hasStoppedTimer = true;
-                        NoticeChanged();
+                    case SyncErrors.TimerRunning when RunningTimer(batch) is { } timer && timer != refusedTimer:
+                        refusedTimer = timer;
+                        if (Screen?.StopTimer(timer) == true)
+                        {
+                            _hasStoppedTimer = true;
+                            NoticeChanged();
+                        }
+
+                        // Otherwise the person stopped it while the push was on its way, and the next push says so.
                         break;
                     case SyncErrors.TimerRunning:
                         throw new SyncUnreachableException(isOffline: false, e);
@@ -506,6 +515,9 @@ public sealed class Syncer : ObservableObject
 
         return SyncStatus.Problem;
     }
+
+    private static Guid? RunningTimer(PushBatch batch) => batch.Rows.FirstOrDefault(r =>
+        r.Table.Name == nameof(TimerRun) && r.Fields[nameof(TimerRun.State)].Value is TimerRunState.Running)?.Id;
 
     /// <summary>
     /// Fetches everything new. Returns true when the server did not know this computer's version:

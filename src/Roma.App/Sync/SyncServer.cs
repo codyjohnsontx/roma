@@ -32,6 +32,11 @@ public sealed class SyncServer(HttpClient http)
         var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(push, SyncJson.Options));
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var reply = await Send(token, new HttpRequestMessage(HttpMethod.Post, "sync/push") { Content = content }, cancel);
+        if (reply.StatusCode != HttpStatusCode.NoContent)
+        {
+            // Only Roma's server answers 204. Another success is from something in front of it, such as the host's page while it starts.
+            throw new SyncUnreachableException(isOffline: false);
+        }
     }
 
     /// <exception cref="SyncUnreachableException">The server could not be asked.</exception>

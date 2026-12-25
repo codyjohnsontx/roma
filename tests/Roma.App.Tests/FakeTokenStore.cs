@@ -15,6 +15,12 @@ internal sealed class FakeTokenStore : ITokenStore
     /// <summary>When set, reading waits for it, as for a keyring that is slow to answer.</summary>
     public ManualResetEventSlim? HoldRead { get; set; }
 
+    /// <summary>When set, writing waits for it, as for a keyring that has to be unlocked.</summary>
+    public ManualResetEventSlim? HoldWrite { get; set; }
+
+    /// <summary>A write waits for <see cref="HoldWrite"/>.</summary>
+    public ManualResetEventSlim IsWriting { get; } = new();
+
     /// <summary>The texts written, oldest first.</summary>
     public List<string> Written { get; } = [];
 
@@ -26,6 +32,12 @@ internal sealed class FakeTokenStore : ITokenStore
 
     public void Write(string text)
     {
+        if (HoldWrite is { } hold)
+        {
+            IsWriting.Set();
+            hold.Wait();
+        }
+
         if (CannotWrite)
         {
             throw new TokenStoreException();

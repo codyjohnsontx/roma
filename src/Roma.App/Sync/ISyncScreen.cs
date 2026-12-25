@@ -9,6 +9,6 @@ public interface ISyncScreen
     /// </summary>
     bool ShowPulled();
 
-    /// <summary>Stops the timer that runs on this computer, which logs its time. Returns false when none runs.</summary>
-    bool StopTimer();
+    /// <summary>Stops this timer, which logs its time. Returns false, and changes nothing, when it is not the one that runs here.</summary>
+    bool StopTimer(Guid id);
 }
