@@ -142,9 +142,11 @@ public sealed class SyncScreenTests : SyncTest
     }
 
     [AvaloniaFact]
-    public async Task A_change_is_sent_after_three_seconds_and_everything_is_checked_every_five_minutes()
+    public async Task A_change_is_sent_after_three_seconds_and_the_next_check_comes_later_when_nothing_is_new()
     {
         var (mac, windows) = await TwoComputers();
+        // This one finds nothing new, so the Mac is idle.
+        await mac.Syncs();
         var pulls = Pulls(mac);
         mac.AddItem("Work", "Call the bank");
         mac.Pass(TimeSpan.FromSeconds(2));
@@ -156,16 +158,17 @@ public sealed class SyncScreenTests : SyncTest
         await windows.Syncs();
         Assert.Equal(2, windows.Screen.Items("Work").Count);
 
-        for (var i = 0; i < 9; i++)
-        {
-            mac.Pass(Syncer.Beat);
-        }
+        // It sent a change, then it finds nothing.
+        await NextSyncComesAfter(mac, 5);
+        await NextSyncComesAfter(mac, 30);
 
-        Assert.Equal(pulls + 1, Pulls(mac));
-        Assert.Equal("Synced 4 min ago", mac.Sync.StatusText);
-        mac.Pass(Syncer.Beat);
-        await mac.Until(() => mac.Sync.Status == SyncStatus.Synced && Pulls(mac) == pulls + 2);
-        Assert.Equal("Synced just now", mac.Sync.StatusText);
+        // It fetches a change of the other computer, then it finds nothing again.
+        windows.AddItem("Work", "Write report");
+        await windows.Syncs();
+        await NextSyncComesAfter(mac, 30);
+        Assert.Equal(3, mac.Screen.Items("Work").Count);
+        await NextSyncComesAfter(mac, 5);
+        await NextSyncComesAfter(mac, 30);
     }
 
     [AvaloniaFact]
@@ -178,7 +181,7 @@ public sealed class SyncScreenTests : SyncTest
         await windows.Until(() => windows.Screen.Items("Work").Count == 1);
         await windows.Until(() => windows.Sync.Status == SyncStatus.Synced);
 
-        // Asleep for less than the usual five minutes: the look that was due 30 seconds later comes two minutes late.
+        // Asleep for less than the usual wait: the look that was due 30 seconds later comes two minutes late.
         var pulls = Pulls(windows);
         windows.Pass(TimeSpan.FromMinutes(2));
         await windows.Until(() => windows.Sync.Status == SyncStatus.Synced && Pulls(windows) == pulls + 1);
@@ -275,6 +278,22 @@ public sealed class SyncScreenTests : SyncTest
         }
 
         public bool StopTimer(Guid id) => screen.StopTimer(id);
+    }
+
+    /// <summary>Lets the time pass while the computer is awake, and checks that it syncs by itself after these minutes and not before.</summary>
+    private static async Task NextSyncComesAfter(Computer computer, int minutes)
+    {
+        var pulls = Pulls(computer);
+        for (var time = Syncer.Beat; time < TimeSpan.FromMinutes(minutes); time += Syncer.Beat)
+        {
+            computer.Pass(Syncer.Beat);
+        }
+
+        Assert.Equal(pulls, Pulls(computer));
+        Assert.Equal($"Synced {minutes - 1} min ago", computer.Sync.StatusText);
+        computer.Pass(Syncer.Beat);
+        await computer.Until(() => computer.Sync.Status == SyncStatus.Synced && Pulls(computer) == pulls + 1);
+        Assert.Equal("Synced just now", computer.Sync.StatusText);
     }
 
     private static int Pulls(Computer computer) => computer.Wire.Requests.Count(r => r.Path == "/sync/pull");
