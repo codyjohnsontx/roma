@@ -21,7 +21,7 @@ public class SignInTests : PostgresDatabase
 
     private static readonly string Challenge = Base64UrlTextEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
 
-    private static HttpClient Browser(WebApplicationFactory<Program> server) =>
+    internal static HttpClient Browser(WebApplicationFactory<Program> server) =>
         server.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
 
     private static string AuthorizeUrl(string redirectUri = App, string? challenge = null, string? method = "S256") =>
@@ -64,7 +64,7 @@ public class SignInTests : PostgresDatabase
     private static Dictionary<string, string> Query(HttpResponseMessage redirect) =>
         QueryHelpers.ParseQuery(redirect.Headers.Location!.Query).ToDictionary(p => p.Key, p => p.Value.ToString());
 
-    private static async Task<string> Code(HttpClient browser)
+    internal static async Task<string> Code(HttpClient browser)
     {
         var reply = await ThroughGoogle(browser);
         Assert.Equal(HttpStatusCode.Redirect, reply.StatusCode);
@@ -83,7 +83,7 @@ public class SignInTests : PostgresDatabase
         return JsonSerializer.Deserialize<JsonElement>(body);
     }
 
-    private static Task<JsonElement> Exchange(HttpClient client, string code, string verifier = Verifier, HttpStatusCode expected = HttpStatusCode.OK) =>
+    internal static Task<JsonElement> Exchange(HttpClient client, string code, string verifier = Verifier, HttpStatusCode expected = HttpStatusCode.OK) =>
         Post(client, "/connect/token", expected, ("grant_type", "authorization_code"), ("code", code), ("redirect_uri", App), ("code_verifier", verifier));
 
     private static Task<JsonElement> Refresh(HttpClient client, string token, HttpStatusCode expected = HttpStatusCode.OK) =>
@@ -92,7 +92,7 @@ public class SignInTests : PostgresDatabase
     private static async Task RefreshIsRefused(HttpClient client, string token) =>
         Assert.Equal("invalid_grant", Text(await Refresh(client, token, HttpStatusCode.BadRequest), "error"));
 
-    private static string Text(JsonElement reply, string name) => reply.GetProperty(name).GetString()!;
+    internal static string Text(JsonElement reply, string name) => reply.GetProperty(name).GetString()!;
 
     private async Task<string> SignedInRefreshToken(HttpClient browser) =>
         Text(await Exchange(browser, await Code(browser)), "refresh_token");

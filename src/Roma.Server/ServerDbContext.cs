@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using OpenIddict.EntityFrameworkCore.Models;
 using Roma.Core.Days;
 using Roma.Data;
@@ -9,7 +10,7 @@ namespace Roma.Server;
 
 /// <summary>
 /// The server's Postgres database: the accounts, OpenIddict's own tables, and every account's synced rows,
-/// which are the shared tables plus the account each row belongs to.
+/// which are the shared tables plus the account each row belongs to and the device that last changed each field.
 /// Unlike the desktop's context, saving stamps nothing, because the device that made a change has already stamped it.
 /// Normal reads hide deleted rows and do not filter by account.
 /// </summary>
@@ -17,6 +18,12 @@ public sealed class ServerDbContext(DbContextOptions<ServerDbContext> options) :
 {
     /// <summary>The account a row belongs to (GUID). Only the server has this column.</summary>
     public const string UserId = "UserId";
+
+    /// <summary>
+    /// A JSON map from field name to the device that last changed it, next to the times in <see cref="SyncColumns.FieldClock"/>.
+    /// The row's one device id is not enough to break a tie between two changes to the same field.
+    /// </summary>
+    public const string FieldDevices = "FieldDevices";
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
         SyncedModel.AddConventions(configurationBuilder);
@@ -32,6 +39,13 @@ public sealed class ServerDbContext(DbContextOptions<ServerDbContext> options) :
             row.HasKey(UserId, "Id");
             row.Property(SyncColumns.ServerVersion).IsRequired();
             row.Property(SyncColumns.FieldClock).HasColumnType("jsonb");
+            row.Property<Dictionary<string, Guid>>(FieldDevices).IsRequired().HasColumnType("jsonb").HasConversion(
+                devices => JsonSerializer.Serialize(devices, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<Dictionary<string, Guid>>(json, JsonSerializerOptions.Default)!,
+                // Replaced, never changed in place, like the clock.
+                new ValueComparer<Dictionary<string, Guid>>((a, b) => ReferenceEquals(a, b), d => d.GetHashCode(), d => d));
+            // A pull reads an account's rows in this order.
+            row.HasIndex(UserId, SyncColumns.ServerVersion);
         }
 
         modelBuilder.Entity<RoutineCheck>().HasIndex(UserId, nameof(RoutineCheck.RoutineItemId), nameof(RoutineCheck.Day)).IsUnique();
@@ -41,6 +55,7 @@ public sealed class ServerDbContext(DbContextOptions<ServerDbContext> options) :
             user.ToTable(nameof(User));
             user.HasIndex(u => u.GoogleSubject).IsUnique();
             user.Property(u => u.CreatedAtUtc).HasDefaultValueSql("now()");
+            user.Property(u => u.LastServerVersion).HasDefaultValue(0L);
         });
         modelBuilder.Entity<AllowedUser>(allowed =>
         {

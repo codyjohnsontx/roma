@@ -57,6 +57,7 @@ public class ServerDbContextTests : PostgresDatabase
         entry.Property(SyncColumns.IsDeleted).CurrentValue = deleted;
         entry.Property(SyncColumns.ServerVersion).CurrentValue = version;
         entry.Property(SyncColumns.FieldClock).CurrentValue = Clock;
+        entry.Property(ServerDbContext.FieldDevices).CurrentValue = Clock.ToDictionary(c => c.Key, _ => Laptop);
         entry.State = EntityState.Added;
     }
 

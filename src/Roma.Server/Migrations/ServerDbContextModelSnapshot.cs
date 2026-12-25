@@ -17,7 +17,7 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224112520_AddSignIn";
+    public override string LastMigrationId => "20261224120525_AddSync";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -272,6 +272,10 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("jsonb");
 
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -306,6 +310,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("UserId", "Id");
 
+                b.HasIndex("UserId", "ServerVersion");
+
                 b.ToTable("OneOffItem");
             });
 
@@ -331,6 +337,10 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("jsonb");
 
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -347,6 +357,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint");
 
                 b.HasKey("UserId", "Id");
+
+                b.HasIndex("UserId", "ServerVersion");
 
                 b.HasIndex("UserId", "RoutineItemId", "Day")
                     .IsUnique();
@@ -370,6 +382,10 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("FieldDevices")
                     .IsRequired()
                     .HasColumnType("jsonb");
 
@@ -410,6 +426,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("UserId", "Id");
 
+                b.HasIndex("UserId", "ServerVersion");
+
                 b.ToTable("RoutineItem");
             });
 
@@ -429,6 +447,10 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("jsonb");
 
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -443,6 +465,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.HasKey("UserId", "Id");
+
+                b.HasIndex("UserId", "ServerVersion");
 
                 b.ToTable("Section");
             });
@@ -466,6 +490,10 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("FieldDevices")
                     .IsRequired()
                     .HasColumnType("jsonb");
 
@@ -493,6 +521,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("UserId", "Id");
 
+                b.HasIndex("UserId", "ServerVersion");
+
                 b.ToTable("TimeEntry");
             });
 
@@ -509,6 +539,10 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FieldClock")
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("FieldDevices")
                     .IsRequired()
                     .HasColumnType("jsonb");
 
@@ -564,6 +598,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("UserId", "Id");
 
+                b.HasIndex("UserId", "ServerVersion");
+
                 b.ToTable("TimerRun");
             });
 
@@ -600,6 +636,11 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("GoogleSubject")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<long>("LastServerVersion")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L);
 
                 b.HasKey("Id");
 
