@@ -23,6 +23,9 @@ public partial class _20261224112520_AddSignIn : Migration
                 table.PrimaryKey("PK_AllowedUser", x => x.Email);
             });
 
+        // Written by hand, because the model does not describe an index on an expression. Sign-in ignores case, so the list must too.
+        migrationBuilder.Sql("""CREATE UNIQUE INDEX "IX_AllowedUser_Email_Lower" ON "AllowedUser" (lower("Email"))""");
+
         migrationBuilder.CreateTable(
             name: "OpenIddictApplications",
             columns: table => new

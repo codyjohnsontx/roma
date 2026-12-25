@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Xunit;
 
 namespace Roma.Server.Tests;
@@ -199,6 +200,19 @@ public class SignInTests : PostgresDatabase
     }
 
     [Fact]
+    public async Task A_person_refused_under_a_changed_email_cannot_refresh_an_older_sign_in()
+    {
+        var browser = Browser(Server);
+        var token = await SignedInRefreshToken(browser);
+        Google.Person = FakeGoogle.Someone("new@example.com");
+
+        await IsRefusedWith(NotOpen, await ThroughGoogle(browser));
+
+        await RefreshIsRefused(browser, token);
+        Assert.Equal("new@example.com", Assert.Single(await Users()).Email);
+    }
+
+    [Fact]
     public async Task Every_sign_in_asks_google_again()
     {
         var browser = Browser(Server);
@@ -373,5 +387,41 @@ public class SignInTests : PostgresDatabase
         await Use(async context => Assert.Equal(
             ["friend@example.com", TestServer.Owner],
             await context.Set<AllowedUser>().Select(a => a.Email).Order().ToListAsync(Cancel)));
+    }
+
+    [Fact]
+    public async Task The_list_holds_an_email_once_whatever_its_case()
+    {
+        await Sql($"""UPDATE "AllowedUser" SET "Email" = upper("Email")""");
+
+        await Use(context => context.Database.MigrateAsync(Cancel));
+
+        await Use(async context => Assert.Equal(
+            TestServer.Owner.ToUpperInvariant(), (await context.Set<AllowedUser>().SingleAsync(Cancel)).Email));
+        var error = await Assert.ThrowsAsync<PostgresException>(() => Sql($"""INSERT INTO "AllowedUser" ("Email") VALUES ({TestServer.Owner})"""));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, error.SqlState);
+    }
+
+    [Fact]
+    public async Task Spaces_around_the_owner_setting_do_not_count()
+    {
+        await Sql($"""DELETE FROM "AllowedUser" """);
+        Server.Services.GetRequiredService<IConfiguration>()[Settings.OwnerEmail] = $" {TestServer.Owner} ";
+
+        await Use(context => context.Database.MigrateAsync(Cancel));
+
+        Assert.NotEmpty(await Code(Browser(Server)));
+    }
+
+    [Fact]
+    public async Task The_database_can_go_back_to_before_sign_in_and_forward_again()
+    {
+        await Use(context => context.Database.MigrateAsync("20261224100851_InitialCreate", Cancel));
+        await Use(async context => Assert.Equal(
+            ["20261224100851_InitialCreate"], await context.Database.GetAppliedMigrationsAsync(Cancel)));
+
+        await Use(context => context.Database.MigrateAsync(Cancel));
+
+        Assert.NotEmpty(await Code(Browser(Server)));
     }
 }

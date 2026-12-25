@@ -35,11 +35,14 @@ public sealed class Accounts(ServerDbContext database, IConfiguration configurat
     public Task<User?> Find(Guid id, CancellationToken cancel) =>
         database.Set<User>().AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, cancel);
 
-    /// <summary>The account for a Google sign-in, made if it is new. Null, with nothing stored, if the email is not allowed.</summary>
+    /// <summary>The account for a Google sign-in, made if it is new. Null, and no account made, if the email is not allowed.</summary>
     public async Task<User?> SignIn(string googleSubject, string email, CancellationToken cancel)
     {
         if (!await IsAllowed(email, cancel))
         {
+            // Someone let in before under another email: their other sign-ins are checked against this one from now on.
+            await database.Set<User>().Where(u => u.GoogleSubject == googleSubject)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.Email, email), cancel);
             return null;
         }
 
@@ -53,10 +56,15 @@ public sealed class Accounts(ServerDbContext database, IConfiguration configurat
         return users.Single();
     }
 
-    /// <summary>Puts the owner on the list. Runs whenever the database is migrated.</summary>
+    /// <summary>Puts the owner on the list. Runs whenever the database is migrated, also back to before there was a list.</summary>
     public static void AddOwner(DbContext database, IConfiguration configuration)
     {
-        var email = Settings.Get(configuration, Settings.OwnerEmail);
+        if (!database.Database.GetAppliedMigrations().Contains("20261224112520_AddSignIn"))
+        {
+            return;
+        }
+
+        var email = Settings.Get(configuration, Settings.OwnerEmail).Trim();
         database.Database.ExecuteSql($"""INSERT INTO "AllowedUser" ("Email") VALUES ({email}) ON CONFLICT DO NOTHING""");
     }
 }

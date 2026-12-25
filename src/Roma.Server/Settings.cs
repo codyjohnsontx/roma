@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 namespace Roma.Server;
 
@@ -31,6 +32,7 @@ public static class Settings
             throw Missing(missing);
         }
 
+        CheckDatabase(configuration);
         ReadSigningKey(configuration);
         ReadEncryptionKey(configuration);
         if (!IsOpen(configuration) && configuration[SignUpMode] is { Length: > 0 } mode && !Is(mode, "AllowList"))
@@ -73,8 +75,27 @@ public static class Settings
             : throw new InvalidOperationException($"{EncryptionKey} must be 32 random bytes, written in base64.");
     }
 
+    private static void CheckDatabase(IConfiguration configuration)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(new NpgsqlConnectionStringBuilder(Get(configuration, Database)).Host))
+            {
+                return;
+            }
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException)
+        {
+            // Npgsql's own message can repeat the string, which holds the password.
+        }
+
+        throw new InvalidOperationException($"{Variable(Database)} must be a connection string in the .NET form: Host=...;Database=...;Username=...;Password=...");
+    }
+
+    private static string Variable(string name) => name.Replace(":", "__");
+
     private static bool Is(string? value, string expected) => string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
 
     private static InvalidOperationException Missing(IEnumerable<string> names) =>
-        new($"Roma.Server needs these environment variables: {string.Join(", ", names.Select(n => n.Replace(":", "__")))}. README.md describes them.");
+        new($"Roma.Server needs these environment variables: {string.Join(", ", names.Select(Variable))}. README.md describes them.");
 }

@@ -41,6 +41,19 @@ public class SettingsTests
         Assert.DoesNotContain(value, error);
     }
 
+    [Theory]
+    [InlineData("postgresql://roma:hidden@db.example/roma?sslmode=require")]
+    [InlineData("Host=db.example;Port=hidden")]
+    [InlineData("Username=roma;Password=hidden")]
+    [InlineData("hidden")]
+    public void A_connection_string_in_another_form_is_refused_without_showing_it(string value)
+    {
+        var error = StartError((Settings.Database, value));
+
+        Assert.StartsWith("ConnectionStrings__Roma must be a connection string in the .NET form", error);
+        Assert.DoesNotContain("hidden", error);
+    }
+
     [Fact]
     public void A_short_signing_key_is_refused() =>
         Assert.Contains("at least 2048 bits", StartError((Settings.SigningKey, TestServer.NewSigningKey(1024))));
