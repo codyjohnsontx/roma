@@ -60,6 +60,16 @@ internal sealed class Screen(Window window)
     /// <summary>The section headers from top to bottom, as shown: "Work 1/3". In the past days these are the months.</summary>
     public IReadOnlyList<string> Sections => [.. SectionBoxes().Select(Header)];
 
+    /// <summary>What the sections ask before they are deleted, and what the items without a section ask, top to bottom.</summary>
+    public IReadOnlyList<string> SectionQuestions
+    {
+        get
+        {
+            Settle();
+            return [.. Shown<TextBlock>().Where(t => t.Name == "SectionQuestion").Select(t => t.Text!)];
+        }
+    }
+
     /// <summary>The date and the progress line of the past day that is open.</summary>
     public string PastDate => Named<TextBlock>("PastDate").Text!;
     public string PastProgress => Named<TextBlock>("PastProgress").Text!;

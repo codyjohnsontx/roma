@@ -54,7 +54,7 @@
                       <TextBlock Grid.Column="1" TextWrapping="Wrap" Foreground="{DynamicResource RomaInkBrush}"><Run Text="{Binding Name}" FontWeight="{DynamicResource RomaStrongWeight}" /><Run Text=" " /><Run Text="{Binding CountText}" Foreground="{DynamicResource RomaMutedBrush}" /></TextBlock>
                     </Grid>
                   </Button>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" IsVisible="{Binding IsReal}">
                     <Button Name="MoveUp" Classes="quiet icon" Click="OnMoveUp" IsEnabled="{Binding CanMoveUp}"
                             AutomationProperties.Name="{Binding MoveUpName}" ToolTip.Tip="Move up">
                       <Path Classes="icon" Data="{DynamicResource RomaUpIcon}" />
@@ -65,6 +65,10 @@
                     </Button>
                     <Button Name="Rename" Classes="quiet" Click="OnRename" Content="Rename"
                             AutomationProperties.Name="{Binding RenameName}" />
+                    <Button Name="DeleteSection" Classes="quiet icon" Click="OnDeleteSection"
+                            AutomationProperties.Name="{Binding DeleteName}" ToolTip.Tip="Delete section">
+                      <Path Classes="icon" Data="{DynamicResource RomaDeleteIcon}" />
+                    </Button>
                   </StackPanel>
                 </Grid>
 
@@ -76,6 +80,37 @@
                   <Button Grid.Column="1" Name="SaveName" Click="OnSaveName" Content="Save" AutomationProperties.Name="Save the name" />
                   <Button Grid.Column="2" Name="CancelRename" Click="OnCancelRename" Content="Cancel" AutomationProperties.Name="Cancel renaming" />
                 </Grid>
+
+                <!-- The question before the section is deleted: where its items go. The items without a section always ask it. -->
+                <Border Classes="row" IsVisible="{Binding IsAskingDelete}">
+                  <StackPanel Margin="{DynamicResource RomaAddRowPadding}" Spacing="{DynamicResource RomaGap}" KeyDown="OnSectionQuestionKey">
+                    <TextBlock Name="SectionQuestion" Text="{Binding DeleteQuestion}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <ItemsControl ItemsSource="{Binding Targets}" IsVisible="{Binding OffersTargets}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="days:MoveTargetViewModel">
+                          <Button Name="MoveTo" Click="OnMoveTo" AutomationProperties.Name="{Binding SpokenName}">
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBox Name="ReplacementName" Text="{Binding ReplacementName}" PlaceholderText="Name of the new section" KeyDown="OnReplacementKey"
+                             IsVisible="{Binding NeedsNewSection}" AutomationProperties.Name="{Binding ReplacementBoxName}" />
+                    <WrapPanel ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}" IsVisible="{Binding HasAnswerButtons}">
+                      <Button Name="ConfirmDelete" Click="OnConfirmDelete" Content="Delete section" IsVisible="{Binding CanDeleteAtOnce}"
+                              AutomationProperties.Name="{Binding ConfirmDeleteName}" />
+                      <Button Name="Replace" Click="OnReplace" Content="{Binding ReplaceText}" IsVisible="{Binding NeedsNewSection}"
+                              AutomationProperties.Name="{Binding ReplaceName}" />
+                      <Button Name="KeepSection" Click="OnKeepSection" Content="Cancel" IsVisible="{Binding IsReal}"
+                              AutomationProperties.Name="{Binding KeepName}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
 
                 <StackPanel IsVisible="{Binding !IsCollapsed}">
                   <ItemsControl ItemsSource="{Binding Items}">
@@ -134,7 +169,7 @@
                   </ItemsControl>
 
                   <!-- Add row -->
-                  <Border Classes="row">
+                  <Border Classes="row" IsVisible="{Binding IsReal}">
                     <Grid ColumnDefinitions="*,Auto,Auto" Margin="{DynamicResource RomaAddRowPadding}" ColumnSpacing="{DynamicResource RomaGap}">
                       <TextBox Name="NewItem" Text="{Binding NewItemTitle}" PlaceholderText="Add an item" KeyDown="OnNewItemKey"
                                AutomationProperties.Name="{Binding NewItemName}" />

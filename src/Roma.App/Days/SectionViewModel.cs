@@ -4,7 +4,11 @@ using Roma.Core.Days;
 
 namespace Roma.App.Days;
 
-/// <summary>One section box of the day list: its header, its items and its add row.</summary>
+/// <summary>
+/// One section box of the day list: its header, its items and its add row, and the question it asks before it is deleted.
+/// The box of the items whose section is gone (<see cref="Checklist.NoSection"/>) is one too. It is no section,
+/// so it has nothing to rename, move, delete or add to, and it always asks where its items belong.
+/// </summary>
 public sealed class SectionViewModel : ObservableObject
 {
     private readonly DayListViewModel _list;
@@ -17,15 +21,25 @@ public sealed class SectionViewModel : ObservableObject
     private string _renameText = "";
     private string _newItemTitle = "";
     private bool _newItemEveryDay;
+    private bool _isAskingDelete;
+    private int _keptCount;
+    private string _replacementName = "";
 
     internal SectionViewModel(DayListViewModel list, Guid id)
     {
         _list = list;
         Id = id;
+        _isAskingDelete = !IsReal;
     }
 
     public Guid Id { get; }
     public ObservableCollection<ItemViewModel> Items { get; } = [];
+
+    /// <summary>False for the box of the items whose section is gone.</summary>
+    public bool IsReal => Id != Checklist.NoSection;
+
+    /// <summary>The other sections, each a place the items can move to.</summary>
+    public ObservableCollection<MoveTargetViewModel> Targets { get; } = [];
 
     public string Name
     {
@@ -85,6 +99,62 @@ public sealed class SectionViewModel : ObservableObject
         set => Set(ref _newItemEveryDay, value);
     }
 
+    /// <summary>The box shows the question below its header: whether to delete the section, and where its items go.</summary>
+    public bool IsAskingDelete
+    {
+        get => _isAskingDelete;
+        private set => Set(ref _isAskingDelete, value);
+    }
+
+    /// <summary>The name of the new section that takes the items when there is no other one.</summary>
+    public string ReplacementName
+    {
+        get => _replacementName;
+        set => Set(ref _replacementName, value);
+    }
+
+    /// <summary>The section keeps no items, so one answer deletes it.</summary>
+    public bool CanDeleteAtOnce => IsReal && _keptCount == 0;
+
+    /// <summary>The items need a section and there is no other one, so the question asks for the name of a new one.</summary>
+    public bool NeedsNewSection => _keptCount > 0 && Targets.Count == 0;
+
+    /// <summary>The question offers the other sections to move the items to.</summary>
+    public bool OffersTargets => _keptCount > 0 && Targets.Count > 0;
+
+    /// <summary>The question has a button besides the other sections: the one that deletes or moves, or Cancel.</summary>
+    public bool HasAnswerButtons => IsReal || NeedsNewSection;
+
+    /// <summary>
+    /// What is asked. It counts every item the section keeps, and says how many of them today's list does not show:
+    /// those done on an earlier day, taken off today or no longer repeating.
+    /// </summary>
+    public string DeleteQuestion
+    {
+        get
+        {
+            var one = _keptCount == 1;
+            var hidden = _keptCount - Items.Count;
+            var notToday = hidden <= 0 ? ""
+                : hidden == _keptCount ? one ? " It is not on today\u2019s list." : " None of them is on today\u2019s list."
+                : hidden == 1 ? " 1 of them is not on today\u2019s list."
+                : string.Create(CultureInfo.CurrentCulture, $" {hidden} of them are not on today\u2019s list.");
+            var count = string.Create(CultureInfo.CurrentCulture, $"{_keptCount} {(one ? "item" : "items")}");
+            if (!IsReal)
+            {
+                var lost = $"{count} lost {(one ? "its" : "their")} section, because it was deleted on another computer.{notToday}";
+                return NeedsNewSection
+                    ? $"{lost} There is no section left, so name a new one for {(one ? "it" : "them")}."
+                    : $"{lost} Choose the section {(one ? "it moves" : "they move")} to.";
+            }
+
+            var ask = $"Delete the section \u201c{Name}\u201d?";
+            return CanDeleteAtOnce ? $"{ask} It has no items."
+                : NeedsNewSection ? $"{ask} Its {count} {(one ? "needs" : "need")} a section and there is no other one, so name a new one for {(one ? "it" : "them")}.{notToday}"
+                : $"{ask} Its {count} {(one ? "moves" : "move")} to the section you choose.{notToday}";
+        }
+    }
+
     public string ToggleName => string.Create(
         CultureInfo.CurrentCulture,
         $"{(IsCollapsed ? "Expand" : "Collapse")} {Name}, {_doneCount} of {Items.Count} done");
@@ -96,6 +166,12 @@ public sealed class SectionViewModel : ObservableObject
     public string NewItemName => $"New item in {Name}";
     public string EveryDayName => $"Repeat the new item in {Name} every day";
     public string AddItemName => $"Add item to {Name}";
+    public string DeleteName => $"Delete the section {Name}";
+    public string ConfirmDeleteName => $"Yes, delete the section {Name}";
+    public string KeepName => $"Keep the section {Name}";
+    public string ReplacementBoxName => IsReal ? $"Name of the new section for the items of {Name}" : "Name of the new section for the items without a section";
+    public string ReplaceText => IsReal ? "Move and delete" : "Move";
+    public string ReplaceName => IsReal ? $"Move the items of {Name} to the new section and delete {Name}" : "Move the items without a section to the new section";
 
     public void Toggle() => _list.SetCollapsed(this, !IsCollapsed);
 
@@ -117,9 +193,34 @@ public sealed class SectionViewModel : ObservableObject
     /// <summary>Adds the typed item, as a routine item when the "every day" box is checked.</summary>
     public void AddItem() => _list.AddItem(this);
 
-    internal void Update(DaySection section, bool isFirst, bool isLast, bool isCollapsed)
+    /// <summary>Asks before the section is deleted. Nothing is deleted yet.</summary>
+    public void AskDelete()
+    {
+        ReplacementName = "";
+        IsAskingDelete = true;
+    }
+
+    public void KeepSection() => IsAskingDelete = !IsReal;
+
+    /// <summary>Deletes the section when it keeps no items. One that keeps items stays, and the question goes on to ask where they go.</summary>
+    public void Delete() => _list.DeleteSection(this, moveItemsTo: null);
+
+    /// <summary>Moves the items to a new section with the typed name and deletes this one. A blank name changes nothing.</summary>
+    public void Replace() => _list.ReplaceSection(this);
+
+    internal void MoveItemsTo(MoveTargetViewModel target) => _list.DeleteSection(this, target.Id);
+
+    /// <param name="section">The section as today's list has it.</param>
+    /// <param name="isFirst">No section is above it.</param>
+    /// <param name="isLast">No section is below it.</param>
+    /// <param name="isCollapsed">This computer shows it collapsed.</param>
+    /// <param name="keptCount">The items it keeps on any day, which can be more than today's list shows.</param>
+    /// <param name="others">The other sections, in the order of the list.</param>
+    internal void Update(DaySection section, bool isFirst, bool isLast, bool isCollapsed, int keptCount, IReadOnlyList<DaySection> others)
     {
         Name = section.Name;
+        _keptCount = keptCount;
+        Rows.Reconcile(Targets, others, (row, other) => row.Id == other.Id, other => new MoveTargetViewModel(this, other.Id), (row, other) => row.Update(other.Name));
         IsCollapsed = isCollapsed;
         CanMoveUp = !isFirst;
         CanMoveDown = !isLast;
@@ -134,5 +235,46 @@ public sealed class SectionViewModel : ObservableObject
         Changed(nameof(NewItemName));
         Changed(nameof(EveryDayName));
         Changed(nameof(AddItemName));
+        Changed(nameof(DeleteName));
+        Changed(nameof(ConfirmDeleteName));
+        Changed(nameof(KeepName));
+        Changed(nameof(ReplacementBoxName));
+        Changed(nameof(ReplaceName));
+        Changed(nameof(CanDeleteAtOnce));
+        Changed(nameof(NeedsNewSection));
+        Changed(nameof(OffersTargets));
+        Changed(nameof(HasAnswerButtons));
+        Changed(nameof(DeleteQuestion));
+    }
+}
+
+/// <summary>One of the other sections in a section's delete question: the button that moves the items there.</summary>
+public sealed class MoveTargetViewModel : ObservableObject
+{
+    private readonly SectionViewModel _from;
+    private string _name = "";
+
+    internal MoveTargetViewModel(SectionViewModel from, Guid id)
+    {
+        _from = from;
+        Id = id;
+    }
+
+    public Guid Id { get; }
+
+    public string Text => $"Move to {_name}";
+
+    public string SpokenName => _from.IsReal
+        ? $"Move the items of {_from.Name} to {_name} and delete {_from.Name}"
+        : $"Move the items without a section to {_name}";
+
+    /// <summary>Moves the items to this section and, unless they had none, deletes the one they were in.</summary>
+    public void Choose() => _from.MoveItemsTo(this);
+
+    internal void Update(string name)
+    {
+        _name = name;
+        Changed(nameof(Text));
+        Changed(nameof(SpokenName));
     }
 }

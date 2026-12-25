@@ -65,7 +65,7 @@ public sealed class SyncScreenTests : SyncTest
         await AllAgree(mac, windows);
         mac.Screen.Click("Delete Call the bank");
         await mac.Syncs();
-        windows.Screen.Button("Rename Work").Focus();
+        windows.Screen.Button("Delete the section Work").Focus();
         windows.Screen.Press(PhysicalKey.Tab);
         Assert.Equal("Call the bank", windows.Screen.FocusedName);
 

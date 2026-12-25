@@ -104,7 +104,7 @@ public partial class DayListView : UserControl
         if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control { Name: { } name, DataContext: { } row } control
             && this.IsVisualAncestorOf(control))
         {
-            var section = List.Sections.FirstOrDefault(s => ReferenceEquals(s, row) || s.Items.Contains(row));
+            var section = List.Sections.FirstOrDefault(s => ReferenceEquals(s, row) || s.Items.Contains(row) || s.Targets.Contains(row));
             _focusBefore = new(control, name, row, section, section?.Items.IndexOf((row as ItemViewModel)!) ?? -1,
                 control is TextBox box ? (box.SelectionStart, box.SelectionEnd) : null);
         }
@@ -225,6 +225,108 @@ public partial class DayListView : UserControl
     {
         section.CancelRename();
         FocusOn(section, "Rename");
+    }
+
+    private void OnDeleteSection(object? sender, RoutedEventArgs e)
+    {
+        var section = Section(sender);
+        section.AskDelete();
+        FocusOnQuestion(section);
+    }
+
+    private void OnConfirmDelete(object? sender, RoutedEventArgs e)
+    {
+        var section = Section(sender);
+        ChangeThenFocus(section, section.Delete, moveItemsTo: null);
+    }
+
+    private void OnMoveTo(object? sender, RoutedEventArgs e)
+    {
+        var target = (MoveTargetViewModel)((Control)sender!).DataContext!;
+        var section = List.Sections.First(s => s.Targets.Contains(target));
+        ChangeThenFocus(section, target.Choose, target.Id);
+    }
+
+    private void OnReplace(object? sender, RoutedEventArgs e) => Replace(Section(sender));
+
+    private void OnReplacementKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            Replace(Section(sender));
+            e.Handled = true;
+        }
+    }
+
+    private void OnKeepSection(object? sender, RoutedEventArgs e) => KeepSection(Section(sender));
+
+    private void OnSectionQuestionKey(object? sender, KeyEventArgs e)
+    {
+        // The items without a section have no question to close.
+        if (e.Key == Key.Escape && Section(sender).IsReal)
+        {
+            KeepSection(Section(sender));
+            e.Handled = true;
+        }
+    }
+
+    private void KeepSection(SectionViewModel section)
+    {
+        section.KeepSection();
+        FocusOn(section, "DeleteSection");
+    }
+
+    private void Replace(SectionViewModel section)
+    {
+        var before = List.Sections.Select(s => s.Id).ToHashSet();
+        ChangeThenFocus(section, section.Replace, moveItemsTo: null);
+        // The new section holds the items now.
+        if (List.Sections.FirstOrDefault(s => !before.Contains(s.Id)) is { } added)
+        {
+            FocusOn(added, "Toggle");
+        }
+    }
+
+    /// <summary>
+    /// After a section is deleted, the focus goes to the section that took its items, or else to the one that took its place.
+    /// When it is still there, the question has changed or stays, and the focus goes to its first answer.
+    /// </summary>
+    private void ChangeThenFocus(SectionViewModel section, Action change, Guid? moveItemsTo)
+    {
+        var index = List.Sections.IndexOf(section);
+        change();
+        if (List.Sections.Contains(section))
+        {
+            FocusOnQuestion(section);
+        }
+        else if (List.Sections.FirstOrDefault(s => s.Id == moveItemsTo) is { } target)
+        {
+            FocusOn(target, "Toggle");
+        }
+        else if (List.Sections.Count > 0)
+        {
+            FocusOn(List.Sections[Math.Min(index, List.Sections.Count - 1)], "Toggle");
+        }
+        else
+        {
+            NewSection.Focus();
+        }
+    }
+
+    private void FocusOnQuestion(SectionViewModel section)
+    {
+        if (section.CanDeleteAtOnce)
+        {
+            FocusOn(section, "ConfirmDelete");
+        }
+        else if (section.NeedsNewSection)
+        {
+            FocusOn(section, "ReplacementName");
+        }
+        else
+        {
+            FocusOn(section.Targets[0], "MoveTo");
+        }
     }
 
     private void OnNewItemKey(object? sender, KeyEventArgs e)

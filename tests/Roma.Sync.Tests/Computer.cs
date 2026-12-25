@@ -156,6 +156,20 @@ internal sealed class Computer : IDisposable
         Screen.Click($"Add item to {section}");
     }
 
+    /// <summary>Deletes a section. One that keeps items needs the other section they move to.</summary>
+    public void DeleteSection(string section, string? moveItemsTo = null)
+    {
+        Screen.Click($"Delete the section {section}");
+        Screen.Click(moveItemsTo is null ? $"Yes, delete the section {section}" : $"Move the items of {section} to {moveItemsTo} and delete {section}");
+    }
+
+    public void Rename(string section, string name)
+    {
+        Screen.Click($"Rename {section}");
+        Screen.Replace($"New name for {section}", name);
+        Screen.Click("Save the name");
+    }
+
     public void Check(string title) => Screen.Click<Avalonia.Controls.CheckBox>(title);
 
     public void StartTimer(string title, int minutes = 25)

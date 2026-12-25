@@ -8,9 +8,20 @@ namespace Roma.Core.Days;
 /// the day starts (<see cref="DayClock.DayStartsAt"/>) shows fresh routine items and carries
 /// unfinished one-off items over.
 /// Only today can be changed by hand; past and future days are read-only. Sections are shared by every day.
+/// An item whose section is gone, which only sync can bring about, is still on its days: see <see cref="NoSection"/>.
 /// </summary>
 public sealed partial class Checklist
 {
+    /// <summary>
+    /// The id a day's list gives to the place of the items whose section is deleted or has not arrived. Two computers
+    /// can make such items when one deletes a section while the other, offline, still puts items into it.
+    /// It is no section: nothing can be added there, and <see cref="DeleteSection"/> moves its items into a real one.
+    /// </summary>
+    public static readonly Guid NoSection = Guid.Empty;
+
+    /// <summary>The name a day's list shows over those items.</summary>
+    public const string NoSectionName = "No section";
+
     private readonly List<Section> _sections;
     private readonly List<RoutineItem> _routineItems;
     private readonly Dictionary<Guid, RoutineCheck> _routineChecks;
@@ -60,6 +71,12 @@ public sealed partial class Checklist
         var sections = OrderedSections()
             .Select(section => new DaySection(section.Id, section.Name, ItemsOn(day, section.Id, withStreaks)))
             .ToList();
+        // First, because these items wait for the person to say where they belong.
+        if (ItemsOn(day, NoSection, withStreaks) is { Count: > 0 } withoutSection)
+        {
+            sections.Insert(0, new DaySection(NoSection, NoSectionName, withoutSection));
+        }
+
         return new DayList(day, IsReadOnly(day), sections);
     }
 
@@ -69,7 +86,7 @@ public sealed partial class Checklist
         {
             Id = NewId(),
             Name = CheckName(name, nameof(name)),
-            SortOrder = _sections.Count == 0 ? 0 : _sections.Max(s => s.SortOrder) + 1,
+            SortOrder = NextSectionSortOrder(),
         };
         _sections.Add(section);
         return section;
@@ -79,6 +96,64 @@ public sealed partial class Checklist
     {
         var index = SectionIndex(sectionId);
         _sections[index] = _sections[index] with { Name = CheckName(name, nameof(name)) };
+    }
+
+    /// <summary>
+    /// How many items the section keeps, on any day: also the ones that today's list does not show,
+    /// because they were done on an earlier day, were taken off today or have stopped repeating.
+    /// </summary>
+    public int CountItems(Guid sectionId) =>
+        _routineItems.Count(i => IsIn(i.SectionId, sectionId)) + _oneOffItems.Count(i => IsIn(i.SectionId, sectionId));
+
+    /// <summary>
+    /// Deletes a section. The items it keeps, on every day, go to <paramref name="moveItemsTo"/>: after the items
+    /// already there and in the order they had. Nothing else about them changes, so their checks, logged time,
+    /// timer setup and days stay, and a timer that runs on one of them goes on.
+    /// For <see cref="NoSection"/> the items are moved and nothing is deleted.
+    /// </summary>
+    /// <param name="sectionId">The section to delete.</param>
+    /// <param name="moveItemsTo">Another section. It can be left out only when the section keeps no items.</param>
+    /// <exception cref="InvalidOperationException">The section keeps items and no section was given for them. Nothing changed.</exception>
+    public void DeleteSection(Guid sectionId, Guid? moveItemsTo = null)
+    {
+        var index = sectionId == NoSection ? -1 : SectionIndex(sectionId);
+        if (CountItems(sectionId) > 0)
+        {
+            if (moveItemsTo is not { } target)
+            {
+                throw new InvalidOperationException($"Section {sectionId} still keeps items, which need another section.");
+            }
+
+            if (target == sectionId)
+            {
+                throw new ArgumentException("The items need another section than the one that is deleted.", nameof(moveItemsTo));
+            }
+
+            MoveItems(sectionId, CheckSection(target));
+        }
+
+        if (index >= 0)
+        {
+            _sections.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a section and puts a new one in its place, which takes its items as in <see cref="DeleteSection"/>.
+    /// It is how a section with items is deleted when there is no other one. For <see cref="NoSection"/> the new
+    /// section comes last.
+    /// </summary>
+    public Section ReplaceSection(Guid sectionId, string name)
+    {
+        var section = new Section
+        {
+            Id = NewId(),
+            Name = CheckName(name, nameof(name)),
+            SortOrder = sectionId == NoSection ? NextSectionSortOrder() : _sections[SectionIndex(sectionId)].SortOrder,
+        };
+        _sections.Add(section);
+        DeleteSection(sectionId, section.Id);
+        return section;
     }
 
     /// <summary>Moves a section one place up. Returns false when it is already first.</summary>
@@ -209,14 +284,14 @@ public sealed partial class Checklist
     private List<DayItem> ItemsOn(DateOnly day, Guid sectionId, bool withStreaks)
     {
         var routine = _routineItems
-            .Where(i => i.SectionId == sectionId && IsRoutineVisible(i, day))
+            .Where(i => IsIn(i.SectionId, sectionId) && IsRoutineVisible(i, day))
             .Select(i => new DayItem(ItemKind.Routine, i.Id, i.Title, i.SortOrder, IsRoutineDone(i, day), i.TimerSetup, 0)
             {
                 LoggedSeconds = LoggedOn(ItemKind.Routine, i.Id, day),
                 Streak = withStreaks ? StreakOn(i, day) : null,
             });
         var oneOff = _oneOffItems
-            .Where(i => i.SectionId == sectionId && i.ShowsOn(day))
+            .Where(i => IsIn(i.SectionId, sectionId) && i.ShowsOn(day))
             .Select(i => new DayItem(ItemKind.OneOff, i.Id, i.Title, i.SortOrder, i.DoneOn == day, i.TimerSetup, day.DayNumber - i.Day.DayNumber)
             {
                 LoggedSeconds = LoggedOn(ItemKind.OneOff, i.Id, day),
@@ -268,6 +343,35 @@ public sealed partial class Checklist
         }
 
         return true;
+    }
+
+    private int NextSectionSortOrder() => _sections.Count == 0 ? 0 : _sections.Max(s => s.SortOrder) + 1;
+
+    /// <summary>Whether an item with this section id is kept in the section, or for <see cref="NoSection"/> in no section that is there.</summary>
+    private bool IsIn(Guid itemSectionId, Guid sectionId) =>
+        sectionId == NoSection ? _sections.All(s => s.Id != itemSectionId) : itemSectionId == sectionId;
+
+    private void MoveItems(Guid from, Guid to)
+    {
+        var next = NextItemSortOrder(to);
+        // The order a day's list shows them in, which also separates items that share a sort order.
+        var moving = _routineItems.Where(i => IsIn(i.SectionId, from)).Select(i => (Kind: ItemKind.Routine, i.Id, i.SortOrder))
+            .Concat(_oneOffItems.Where(i => IsIn(i.SectionId, from)).Select(i => (Kind: ItemKind.OneOff, i.Id, i.SortOrder)))
+            .OrderBy(i => i.SortOrder).ThenBy(i => i.Kind).ThenBy(i => i.Id)
+            .ToList();
+        foreach (var (kind, id, _) in moving)
+        {
+            if (kind == ItemKind.Routine)
+            {
+                var index = _routineItems.FindIndex(i => i.Id == id);
+                _routineItems[index] = _routineItems[index] with { SectionId = to, SortOrder = next++ };
+            }
+            else
+            {
+                var index = _oneOffItems.FindIndex(i => i.Id == id);
+                _oneOffItems[index] = _oneOffItems[index] with { SectionId = to, SortOrder = next++ };
+            }
+        }
     }
 
     private int NextItemSortOrder(Guid sectionId)
