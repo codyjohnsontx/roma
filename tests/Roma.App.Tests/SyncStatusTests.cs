@@ -40,13 +40,15 @@ public sealed class SyncStatusTests : ScreenTest
         return screen;
     }
 
-    private async Task Until(Screen screen, SyncStatus status)
+    private Task Until(Screen screen, SyncStatus status) => Until(screen, () => Sync.Status == status, status.ToString());
+
+    private async Task Until(Screen screen, Func<bool> isDone, string what)
     {
         var limit = Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         screen.Settle();
-        while (Sync.Status != status)
+        while (!isDone())
         {
-            Assert.False(limit.IsCompleted, $"Waited too long for {status}. It is {Sync.Status}.");
+            Assert.False(limit.IsCompleted, $"Waited too long for {what}. It is {Sync.Status}.");
             await Task.Delay(5, TestContext.Current.CancellationToken);
             screen.Settle();
         }
@@ -230,9 +232,10 @@ public sealed class SyncStatusTests : ScreenTest
         _server.Answers.Clear();
 
         _server.HoldSync = new TaskCompletionSource();
+        var requests = _server.Requests.Count;
         var syncing = Sync.SyncNow();
-        await Until(screen, SyncStatus.Syncing);
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        // The wait for an answer is timed from just before the request, so the clock may move only once the server has it.
+        await Until(screen, () => _server.Requests.Count > requests, "the held request");
         Pass(screen, Syncer.WakingAfter);
         await Until(screen, SyncStatus.WakingServer);
         InBothThemes("waking", menu: true);
