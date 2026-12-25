@@ -555,7 +555,7 @@ public sealed class Syncer : ObservableObject
                 }
 
                 var result = await Task.Run(() => _store.ApplyPull(accountId, list.Since, page), CancellationToken.None);
-                _isScreenBehind |= result == PullResult.Changed || (result == PullResult.NothingNew && page.Rows.Count > 0);
+                _isScreenBehind |= result == PullResult.Changed;
                 if (result == PullResult.Outdated)
                 {
                     if (++outdated == 5)
@@ -566,6 +566,8 @@ public sealed class Syncer : ObservableObject
                 else
                 {
                     _screenVersion = (accountId, page.ServerVersion);
+                    // Another open copy of Roma may have sent these rows, so the database can have them while the screen does not.
+                    _isScreenBehind |= page.Rows.Count > 0;
                     if (!page.HasMore)
                     {
                         return hasStartedOver;
