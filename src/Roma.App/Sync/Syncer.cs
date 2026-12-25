@@ -22,10 +22,16 @@ public sealed class Syncer : ObservableObject
     /// <summary>The wait after a change, so that a few changes in a row go together.</summary>
     public static readonly TimeSpan ChangeDelay = TimeSpan.FromSeconds(3);
 
-    /// <summary>The wait after a sync that sent or fetched a change, and the longest wait after one that did not work.</summary>
+    /// <summary>
+    /// The wait after a sync that sent or fetched a change, which keeps two computers in use close together.
+    /// Also the longest wait while the server cannot be reached or syncs break off.
+    /// </summary>
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
-    /// <summary>The wait after a sync that found nothing new on either side, so that an idle computer lets the server's database sleep.</summary>
+    /// <summary>
+    /// The wait after a sync that sent and fetched nothing, also when something is refused or out of date,
+    /// so that an idle computer lets the server's database sleep.
+    /// </summary>
     public static readonly TimeSpan IdleInterval = TimeSpan.FromMinutes(30);
 
     /// <summary>How long an answer may take before the status says that the server is waking.</summary>
@@ -50,7 +56,7 @@ public sealed class Syncer : ObservableObject
     private Task? _running;
     private bool _runAgain;
     private bool _changedWhileRunning;
-    // A change was sent or fetched since the last sync that worked.
+    // A change was sent or fetched since the last sync that reached the server and did not break off.
     private bool _hasMovedChange;
     private bool _isScreenBehind;
     // The account and server version that the screen shows, or will show once it is no longer behind.
@@ -408,6 +414,15 @@ public sealed class Syncer : ObservableObject
             SetTrouble(result is SyncStatus.Synced or SyncStatus.ServerTooOld ? null : result);
         }
 
+        var wait = _failures > 0
+            ? TimeSpan.FromTicks(Math.Min(Interval.Ticks, FirstRetry.Ticks << Math.Min(_failures - 1, 10)))
+            : _changedWhileRunning ? ChangeDelay
+            : _hasMovedChange ? Interval : IdleInterval;
+        if (_failures == 0)
+        {
+            _hasMovedChange = false;
+        }
+
         Status = result;
         CanTryAgain = result is not (SyncStatus.Synced or SyncStatus.OtherAccount);
         if (result is SyncStatus.NotAllowed or SyncStatus.OtherAccount)
@@ -416,15 +431,7 @@ public sealed class Syncer : ObservableObject
             return;
         }
 
-        SetDue(_failures > 0
-            ? TimeSpan.FromTicks(Math.Min(Interval.Ticks, FirstRetry.Ticks << Math.Min(_failures - 1, 10)))
-            : result != SyncStatus.Synced ? Interval
-            : _changedWhileRunning ? ChangeDelay
-            : _hasMovedChange ? Interval : IdleInterval);
-        if (result == SyncStatus.Synced)
-        {
-            _hasMovedChange = false;
-        }
+        SetDue(wait);
     }
 
     private async Task<SyncStatus> Sync(CancellationToken cancel)
