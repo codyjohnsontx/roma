@@ -23,7 +23,8 @@ namespace Roma.App.Days;
 public sealed class DayListViewModel : ObservableObject, ISyncScreen
 {
     // The longest the screen goes without asking the clock what day it is. A timer set for 4:00 AM alone
-    // would fire late after the computer sleeps or the clock is changed.
+    // would fire late after the computer sleeps or the clock is changed. The same goes for the moment when
+    // another computer's paused timer is too old to show.
     private static readonly TimeSpan LongestDayCheckWait = TimeSpan.FromMinutes(1);
 
     private ChecklistStore _store;
@@ -618,15 +619,25 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
         }
 
         // Only a running timer counts down. A paused one stays as it is until Resume, or until a sync says that it goes on elsewhere.
+        // Another computer's paused one is looked at again when it gets too old to show.
         var counting = run is { State: TimerRunState.Running } ? _engine.TimeLeft : elsewhere is { IsPaused: false } ? elsewhere.TimeLeft : (TimeSpan?)null;
-        _secondTimer?.Change(
-            _isFollowingClock && counting is { } left ? TimerText.UntilNextSecond(left) : Timeout.InfiniteTimeSpan,
-            Timeout.InfiniteTimeSpan);
+        var wait = counting is { } left ? TimerText.UntilNextSecond(left)
+            : elsewhere?.Run.PausedAtUtc is { } pausedAt ? UntilPausedHides(pausedAt)
+            : Timeout.InfiniteTimeSpan;
+        _secondTimer?.Change(_isFollowingClock ? wait : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    private TimeSpan UntilPausedHides(DateTime pausedAtUtc)
+    {
+        // A timer counts whole milliseconds, so the wait is rounded up. Otherwise it could fire just too early, over and over.
+        var left = TimeSpan.FromMilliseconds(Math.Ceiling((TimerReading.PausedShowsFor - (Clock.UtcNow - pausedAtUtc)).TotalMilliseconds));
+        return left < LongestDayCheckWait ? left : LongestDayCheckWait;
     }
 
     /// <summary>
     /// The timer that another of the person's computers runs, as it must stand now by this computer's clock, or null.
-    /// It is read from the rows that sync stored, so it goes away by itself when its last phase must have ended.
+    /// It is read from the rows that sync stored, so it goes away by itself when its last phase must have ended
+    /// or when it has been paused for a day.
     /// Unless the account that the list belongs to is signed in, those rows can no longer change, so nothing is shown.
     /// </summary>
     private TimerReading? ElsewhereTimer() =>

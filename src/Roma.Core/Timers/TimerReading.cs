@@ -12,17 +12,26 @@ namespace Roma.Core.Timers;
 /// <param name="TimeLeft">The time left in that phase, never more than its length.</param>
 public sealed record TimerReading(TimerRun Run, TimerPhase Phase, TimeSpan TimeLeft)
 {
+    /// <summary>How long a timer is shown after it was paused. The computer it was left on may never be used again.</summary>
+    public static readonly TimeSpan PausedShowsFor = TimeSpan.FromHours(24);
+
     public bool IsPaused => Run.State == TimerRunState.Paused;
 
     /// <summary>
     /// Reads a stored timer at a moment. Null when there is nothing to show: it was stopped, it finished,
-    /// its last phase must have ended by then, or its fields do not fit together.
-    /// A paused timer stands still, so it reads the same at every moment.
+    /// its last phase must have ended by then, it was paused <see cref="PausedShowsFor"/> ago or longer,
+    /// or its fields do not fit together.
+    /// Until then a paused timer stands still. One without a pause time never gets too old to show.
     /// The clocks of two computers differ, so the moment can be before the phase began. Then the whole phase is left.
     /// </summary>
     public static TimerReading? At(TimerRun run, DateTime nowUtc)
     {
         if (run.State is not (TimerRunState.Running or TimerRunState.Paused) || PhaseAt(run.Setup, run.PhaseIndex) is not { } phase)
+        {
+            return null;
+        }
+
+        if (run.State == TimerRunState.Paused && nowUtc - run.PausedAtUtc >= PausedShowsFor)
         {
             return null;
         }

@@ -37,12 +37,24 @@ public abstract class SyncTest : PostgresDatabase
     }
 
     /// <summary>Two computers of the same person, signed in and synced, with a section "Work". Their clocks show the same time.</summary>
-    internal async Task<(Computer Mac, Computer Windows)> TwoComputers()
+    /// <param name="daysAgo">How far the clocks are behind the server's. It refuses changes from its future, so a test that lets days pass starts before today.</param>
+    internal async Task<(Computer Mac, Computer Windows)> TwoComputers(int daysAgo = 0)
     {
         var mac = NewComputer();
+        if (daysAgo > 0)
+        {
+            mac.Clock.Now -= TimeSpan.FromDays(daysAgo);
+            mac.Start();
+        }
+
         var windows = NewComputer();
         // Each clock started at the real time, a moment apart. A timer that one of them shows for the other needs them to agree.
         windows.Clock.Now = mac.Clock.Now;
+        if (daysAgo > 0)
+        {
+            windows.Start();
+        }
+
         mac.AddSection("Work");
         await mac.SignIn();
         await windows.SignIn();

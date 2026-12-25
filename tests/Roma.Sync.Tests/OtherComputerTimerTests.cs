@@ -89,6 +89,87 @@ public sealed class OtherComputerTimerTests : SyncTest
     }
 
     [AvaloniaFact]
+    public async Task A_paused_one_is_hidden_after_a_day_in_the_open_window_and_shows_again_when_it_is_resumed()
+    {
+        var (mac, windows) = await TwoComputersWith(daysAgo: 3, "Write report");
+        mac.StartTimer("Write report");
+        mac.Screen.Click("Pause the timer");
+        await Syncs(mac, windows);
+        var stored = windows.Rows();
+        windows.Wire.IsCut = true;
+
+        windows.Pass(TimeSpan.FromHours(24) - TimeSpan.FromSeconds(1));
+        Assert.Equal($"Write report | Countdown, paused | 25:00 | {Elsewhere}", windows.Screen.TimerBar);
+        windows.Pass(TimeSpan.FromSeconds(1));
+        Assert.Null(windows.Screen.TimerBar);
+        // It is only hidden: nothing about it has changed here, and the Mac still shows it.
+        Assert.Equal(stored, windows.Rows());
+        mac.Pass(TimeSpan.FromHours(24));
+        Assert.Equal("Write report | Countdown, paused | 25:00", mac.Screen.TimerBar);
+
+        // A sync alone and a restart do not bring it back.
+        windows.Wire.IsCut = false;
+        await Syncs(mac, windows);
+        Assert.Null(windows.Screen.TimerBar);
+        windows.Start();
+        await windows.Until(() => windows.Sync.Status == SyncStatus.Synced);
+        Assert.Null(windows.Screen.TimerBar);
+        Assert.DoesNotContain(windows.Wire.Pushes, p => p.Rows.Any(r => r.Table is nameof(TimerRun) or nameof(TimeEntry)));
+
+        mac.Screen.Click("Resume the timer");
+        await Syncs(mac, windows);
+        Assert.Equal($"Write report | Countdown | 25:00 | {Elsewhere}", windows.Screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public async Task One_that_was_paused_a_day_ago_does_not_cover_the_timer_of_a_third_computer()
+    {
+        var (mac, windows) = await TwoComputersWith(daysAgo: 3, "Write report", "Stretch");
+        var laptop = NewComputer();
+        laptop.Clock.Now = mac.Clock.Now;
+        laptop.Start();
+        await laptop.SignIn();
+        laptop.StartTimer("Stretch");
+        laptop.Screen.Click("Pause the timer");
+        Pass(TimeSpan.FromSeconds(1), mac, windows, laptop);
+        mac.StartTimer("Write report");
+        mac.Screen.Click("Pause the timer");
+        await mac.Syncs();
+        laptop.Screen.Click("Resume the timer");
+        Pass(TimeSpan.FromMinutes(5), mac, windows, laptop);
+        laptop.Screen.Click("Pause the timer");
+        await Syncs(laptop, windows);
+        windows.Wire.IsCut = true;
+
+        // The Mac's was started last, so it shows until it is too old. The laptop's was paused five minutes later.
+        windows.Pass(TimeSpan.FromHours(24) - TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        Assert.Equal($"Write report | Countdown, paused | 25:00 | {Elsewhere}", windows.Screen.TimerBar);
+        windows.Pass(TimeSpan.FromSeconds(1));
+        Assert.Equal($"Stretch | Countdown, paused | 20:00 | {Elsewhere}", windows.Screen.TimerBar);
+        windows.Pass(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        Assert.Equal($"Stretch | Countdown, paused | 20:00 | {Elsewhere}", windows.Screen.TimerBar);
+        windows.Pass(TimeSpan.FromSeconds(1));
+        Assert.Null(windows.Screen.TimerBar);
+    }
+
+    [AvaloniaFact]
+    public async Task This_computers_own_paused_timer_stays_after_a_day()
+    {
+        var (mac, windows) = await TwoComputersWith(daysAgo: 3, "Write report", "Stretch");
+        mac.StartTimer("Write report");
+        mac.Screen.Click("Pause the timer");
+        await Syncs(mac, windows);
+        windows.StartTimer("Stretch");
+        windows.Screen.Click("Pause the timer");
+
+        windows.Pass(TimeSpan.FromDays(2));
+
+        Assert.Equal("Stretch | Countdown, paused | 25:00", windows.Screen.TimerBar);
+        windows.Screen.Click("Stop the timer");
+        Assert.Null(windows.Screen.TimerBar);
+    }
+
+    [AvaloniaFact]
     public async Task Rounds_move_on_through_their_phases_without_a_sync()
     {
         var (mac, windows) = await TwoComputersWith("Write report");
@@ -403,9 +484,11 @@ public sealed class OtherComputerTimerTests : SyncTest
     }
 
     /// <summary>Two synced computers with these items in "Work".</summary>
-    private async Task<(Computer Mac, Computer Windows)> TwoComputersWith(params string[] items)
+    private Task<(Computer Mac, Computer Windows)> TwoComputersWith(params string[] items) => TwoComputersWith(0, items);
+
+    private async Task<(Computer Mac, Computer Windows)> TwoComputersWith(int daysAgo, params string[] items)
     {
-        var (mac, windows) = await TwoComputers();
+        var (mac, windows) = await TwoComputers(daysAgo);
         foreach (var item in items)
         {
             mac.AddItem("Work", item);
