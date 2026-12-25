@@ -10,7 +10,7 @@ namespace Roma.Server;
 
 /// <summary>
 /// The server's Postgres database: the accounts, OpenIddict's own tables, and every account's synced rows,
-/// which are the shared tables plus the account each row belongs to.
+/// which are the shared tables plus the account each row belongs to and the device that last changed each field.
 /// Unlike the desktop's context, saving stamps nothing, because the device that made a change has already stamped it.
 /// Normal reads hide deleted rows and do not filter by account.
 /// </summary>
