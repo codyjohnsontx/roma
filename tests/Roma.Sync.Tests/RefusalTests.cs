@@ -335,6 +335,46 @@ public sealed class RefusalTests : SyncTest
     }
 
     [AvaloniaFact]
+    public async Task A_refused_timer_of_a_second_copy_that_was_closed_is_stopped_and_logged()
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.AddItem("Work", "Write report");
+        mac.AddItem("Work", "Stretch");
+        await AllAgree(mac, windows);
+        var copy = await SecondCopy(windows);
+        mac.StartTimer("Write report");
+        await mac.Syncs();
+        windows.Wire.IsCut = true;
+        copy.Wire.IsCut = true;
+        copy.StartTimer("Stretch");
+        copy.Quit();
+        windows.Pass(TimeSpan.FromMinutes(2));
+        await windows.TriesToSync();
+        Assert.Null(windows.Screen.TimerBar);
+        windows.Wire.IsCut = false;
+
+        await windows.Syncs();
+
+        Assert.Contains("already running on another", windows.Sync.Notice);
+        Assert.Null(windows.Screen.TimerBar);
+        Assert.Equal(120, Assert.Single(windows.TimeEntries()).Seconds);
+        Assert.Equal([TimerRunState.Running, TimerRunState.Stopped], windows.Timers().Select(t => t.State).Order());
+    }
+
+    [AvaloniaFact]
+    public async Task A_refused_item_of_a_second_copy_is_shown()
+    {
+        var (_, windows) = await TwoComputers();
+        var copy = await SecondCopy(windows);
+        copy.AddItem("Work", "Call the bank");
+        AnswerPushes(windows, p => Wire.Refusal(HttpStatusCode.BadRequest, SyncErrors.InvalidValue, p.Rows[0], "Title"));
+
+        Assert.Equal(SyncStatus.Problem, await windows.TriesToSync());
+
+        Assert.Equal(["[ ] Call the bank"], windows.Screen.Items("Work"));
+    }
+
+    [AvaloniaFact]
     public async Task A_row_of_another_device_is_left_out()
     {
         var (mac, windows) = await TwoComputers();

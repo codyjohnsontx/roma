@@ -1,7 +1,9 @@
+using System.Net;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Roma.App.Sync;
+using Roma.Core.Days;
 using Xunit;
 
 namespace Roma.Sync.Tests;
@@ -245,6 +247,21 @@ public sealed class SyncScreenTests : SyncTest
         Assert.Equal(["[ ] Call the bank"], copy.Screen.Items("Work"));
         await windows.Syncs();
         Assert.Equal(["[ ] Call the bank"], windows.Screen.Items("Work"));
+    }
+
+    [AvaloniaFact]
+    public async Task A_second_copy_shows_what_the_first_one_has_sent_but_not_pulled()
+    {
+        var (_, windows) = await TwoComputers();
+        var copy = await SecondCopy(windows);
+        windows.AddItem("Work", "Call the bank");
+        windows.Wire.Before = (path, _) => Task.FromResult(path == "/sync/pull" ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null);
+        Assert.Equal(SyncStatus.ServerTrouble, await windows.TriesToSync());
+        Assert.Equal(1, await Count<OneOffItem>());
+
+        await copy.Syncs();
+
+        Assert.Equal(["[ ] Call the bank"], copy.Screen.Items("Work"));
     }
 
     private sealed class CountingScreen(ISyncScreen screen) : ISyncScreen
