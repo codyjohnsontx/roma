@@ -16,9 +16,10 @@ public sealed class ItemViewModel : ObservableObject
     private bool _isAskingDelete;
     private bool _isTimed;
 
-    internal ItemViewModel(DayListViewModel list, DayItem item)
+    internal ItemViewModel(DayListViewModel list, DayItem item, bool canChange)
     {
         _list = list;
+        CanChange = canChange;
         Kind = item.Kind;
         Id = item.Id;
         Update(item);
@@ -26,6 +27,9 @@ public sealed class ItemViewModel : ObservableObject
 
     public ItemKind Kind { get; }
     public Guid Id { get; }
+
+    /// <summary>False while the item's section has not arrived. The row then only shows the item.</summary>
+    public bool CanChange { get; }
 
     /// <summary>A routine item, which comes back every day.</summary>
     public bool IsEveryDay => Kind == ItemKind.Routine;

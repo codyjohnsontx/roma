@@ -315,6 +315,17 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
         }
     }
 
+    /// <summary>
+    /// Deletes a section, or for the items without a section only moves them. The items it keeps go to the other
+    /// section in the same save, and none is given only when it keeps no items. A timer on one of the items goes on.
+    /// </summary>
+    internal void DeleteSection(SectionViewModel section, Guid? moveItemsTo) =>
+        Try(() => Checklist.DeleteSection(section.Id, moveItemsTo));
+
+    /// <summary>Deletes a section and gives its items to a new one with the name typed in the question, in one save.</summary>
+    internal void ReplaceSection(SectionViewModel section) =>
+        Try(() => Checklist.ReplaceSection(section.Id, section.ReplacementName));
+
     internal void AddItem(SectionViewModel section)
     {
         // A new item belongs to the day that is running now, even if the screen had not caught up yet.
@@ -542,18 +553,28 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
             ? ""
             : string.Create(CultureInfo.CurrentCulture, $"{list.DoneCount} of {list.TotalCount} done");
         Rows.Reconcile(Sections, list.Sections, (row, section) => row.Id == section.Id, section => new SectionViewModel(this, section.Id), (_, _) => { });
+        // The boxes of the items whose section is not there are no sections: they are not counted in the order, and nothing moves into them.
+        var real = list.Sections.Where(s => s.Id != Checklist.NoSection && s.Id != Checklist.SectionNotArrived).ToList();
         for (var i = 0; i < Sections.Count; i++)
         {
-            Sections[i].Update(list.Sections[i], isFirst: i == 0, isLast: i == Sections.Count - 1, _store.IsCollapsed(Sections[i].Id));
+            var id = Sections[i].Id;
+            Sections[i].Update(
+                list.Sections[i],
+                isFirst: real.Count == 0 || id == real[0].Id,
+                isLast: real.Count == 0 || id == real[^1].Id,
+                _store.IsCollapsed(id),
+                Checklist.CountItems(id),
+                [.. real.Where(s => s.Id != id)]);
         }
 
         if (Picker is { } picker)
         {
             // A timer that was started on an earlier day can finish its item and so take it off today's list.
             // An item that another computer took off leaves the picker open, to say so.
-            var isListed = Sections.SelectMany(s => s.Items).Any(i => i.Kind == picker.ItemKind && i.Id == picker.ItemId);
-            picker.IsGone = !isListed && (isPulled || picker.IsGone);
-            if (!isListed && !picker.IsGone)
+            var row = Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == picker.ItemKind && i.Id == picker.ItemId);
+            picker.IsGone = row is null && (isPulled || picker.IsGone);
+            picker.IsWaiting = row is { CanChange: false };
+            if (row is null && !picker.IsGone)
             {
                 Picker = null;
             }
@@ -612,7 +633,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
             var warning = elsewhere is { IsPaused: false }
                 ? "A timer is running on another of your computers. If it is still going when Roma next syncs, a timer you start here is stopped and its focus time is logged."
                 : null;
-            picker.StopsText = picker.IsGone || (stops ?? warning) is null
+            picker.StopsText = picker.IsGone || picker.IsWaiting || (stops ?? warning) is null
                 ? null
                 : string.Join(" ", new[] { stops, warning }.OfType<string>());
         }

@@ -62,7 +62,9 @@ public sealed class DayListKeyboardTests : ScreenTest
         Assert.Equal(["[x] Reply to Sam"], screen.Items("Work"));
         Assert.Equal("Reply to Sam", screen.FocusedName);
 
-        // Up to the section header: Rename, move down (Work is last, so it is skipped), move up, collapse.
+        // Up to the section header: delete, Rename, move down (Work is last, so it is skipped), move up, collapse.
+        screen.Press(PhysicalKey.Tab, Shift);
+        Assert.Equal("Delete the section Work", screen.FocusedName);
         screen.Press(PhysicalKey.Tab, Shift);
         Assert.Equal("Rename Work", screen.FocusedName);
         screen.Press(PhysicalKey.Enter);

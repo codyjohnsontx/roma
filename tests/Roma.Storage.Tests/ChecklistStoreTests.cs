@@ -76,6 +76,59 @@ public class ChecklistStoreTests : TempDatabase
     }
 
     [Fact]
+    public void A_deleted_section_and_its_moved_items_are_written_and_queued_in_one_save()
+    {
+        var store = ChecklistStore.Load(Open());
+        var work = store.Checklist.AddSection("Work");
+        var home = store.Checklist.AddSection("Home");
+        var call = store.Checklist.AddOneOffItem(Dec22, work.Id, "Call the bank");
+        var guitar = store.Checklist.AddRoutineItem(Dec22, work.Id, "Guitar", TimerSetup.Countdown(30));
+        store.Checklist.AddOneOffItem(Dec22, home.Id, "Water the plants");
+        store.Save();
+        store.Sync.Claim("ana", null);
+        store.Sync.MarkSent("ana", store.Sync.NextPush("ana")!.Rows);
+        Clock.Advance(TimeSpan.FromMinutes(5));
+
+        store.Checklist.DeleteSection(work.Id, home.Id);
+        // While the items cannot be written, the section is not deleted either.
+        Sql("ALTER TABLE OneOffItem RENAME TO Hidden");
+        Assert.ThrowsAny<Exception>(store.Save);
+        Assert.Equal(0L, Sql("SELECT COUNT(*) FROM Section WHERE IsDeleted = 1"));
+        Assert.Equal(1L, Sql($"SELECT COUNT(*) FROM RoutineItem WHERE SectionId = '{work.Id.ToString().ToUpperInvariant()}'"));
+        Sql("ALTER TABLE Hidden RENAME TO OneOffItem");
+        store.Save();
+
+        // The section is marked, not removed, and only the two fields of each moved item changed.
+        Assert.Equal(1L, Sql("SELECT COUNT(*) FROM Section WHERE IsDeleted = 1"));
+        Assert.Equal(["Home: [ ] Water the plants, [ ] Call the bank, [ ] Guitar 30 min"], ChecklistStore.Load(Open()).Checklist.GetToday().Sections.Select(Describe));
+        var waiting = store.Sync.NextPush("ana")!.Rows;
+        Assert.Equal([nameof(OneOffItem), nameof(RoutineItem), nameof(Section)], waiting.Select(r => r.Table.Name).Order());
+        Assert.True(waiting.Single(r => r.Id == work.Id).IsDeleted);
+        Assert.All(waiting.Where(r => r.Id == call.Id || r.Id == guitar.Id), row =>
+            Assert.Equal(
+                [nameof(OneOffItem.SectionId), nameof(OneOffItem.SortOrder)],
+                row.Fields.Where(f => f.Value.ChangedAtUtc == UtcNow).Select(f => f.Key).Order()));
+    }
+
+    [Fact]
+    public void An_item_that_a_second_copy_added_to_a_section_deleted_here_is_kept_without_a_section()
+    {
+        var first = ChecklistStore.Load(Open());
+        var work = first.Checklist.AddSection("Work");
+        var home = first.Checklist.AddSection("Home");
+        first.Checklist.AddOneOffItem(Dec22, work.Id, "Call the bank");
+        first.Save();
+        var second = ChecklistStore.Load(Open());
+
+        second.Checklist.AddOneOffItem(Dec22, work.Id, "Write report");
+        second.Save();
+        first.Checklist.DeleteSection(work.Id, home.Id);
+        first.Save();
+
+        Assert.Equal(["No section: [ ] Write report", "Home: [ ] Call the bank"], ChecklistStore.Load(Open()).Checklist.GetToday().Sections.Select(Describe));
+    }
+
+    [Fact]
     public void A_failed_save_is_tried_again_by_the_next_save()
     {
         var store = ChecklistStore.Load(Open());

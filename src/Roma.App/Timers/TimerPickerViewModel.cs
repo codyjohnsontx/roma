@@ -27,6 +27,7 @@ public sealed class TimerPickerViewModel : ObservableObject
     private bool _remember;
     private string? _stopsText;
     private bool _isGone;
+    private bool _isWaiting;
 
     internal TimerPickerViewModel(DayListViewModel list, ItemViewModel item)
     {
@@ -129,9 +130,25 @@ public sealed class TimerPickerViewModel : ObservableObject
         }
     }
 
-    /// <summary>Why the timer cannot start: the item is gone, or which field is out of range and what it takes. Null when it can.</summary>
+    /// <summary>Another computer moved the item to a section that has not arrived here, so it cannot be changed for now.</summary>
+    public bool IsWaiting
+    {
+        get => _isWaiting;
+        internal set
+        {
+            if (value != _isWaiting)
+            {
+                _isWaiting = value;
+                FieldsChanged();
+            }
+        }
+    }
+
+    /// <summary>Why the timer cannot start: the item is gone or waits for its section, or which field is out of range and what it takes. Null when it can.</summary>
     public string? Problem => _isGone
         ? "This item was taken off today's list on another computer."
+        : _isWaiting
+        ? "This item's section has not arrived on this computer yet."
         : _isRounds
         ? OutOfRange("Focus minutes", _focusMinutes, TimerSetup.MinMinutes, TimerSetup.MaxMinutes)
             ?? OutOfRange("Break minutes", _breakMinutes, TimerSetup.MinMinutes, TimerSetup.MaxMinutes)

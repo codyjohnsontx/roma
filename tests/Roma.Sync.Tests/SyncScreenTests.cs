@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Roma.App.Sync;
+using Roma.App.Tests;
 using Roma.Core.Days;
 using Xunit;
 
@@ -67,7 +68,7 @@ public sealed class SyncScreenTests : SyncTest
         await AllAgree(mac, windows);
         mac.Screen.Click("Delete Call the bank");
         await mac.Syncs();
-        windows.Screen.Button("Rename Work").Focus();
+        windows.Screen.Button("Delete the section Work").Focus();
         windows.Screen.Press(PhysicalKey.Tab);
         Assert.Equal("Call the bank", windows.Screen.FocusedName);
 
@@ -75,6 +76,77 @@ public sealed class SyncScreenTests : SyncTest
 
         Assert.Equal("Stretch", windows.Screen.FocusedName);
         Assert.True(windows.Screen.HasFocusOutline);
+    }
+
+    [AvaloniaFact]
+    public async Task The_keyboard_focus_goes_to_the_new_answer_when_the_section_gets_an_item_elsewhere()
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.AddSection("Spare");
+        await AllAgree(mac, windows);
+        mac.AddItem("Spare", "Sort the drawer");
+        await mac.Syncs();
+        windows.Screen.Click("Delete the section Spare");
+        Assert.Equal("Yes, delete the section Spare", windows.Screen.FocusedName);
+
+        await windows.Syncs();
+
+        Assert.Equal("Move the items of Spare to Work and delete Spare", windows.Screen.FocusedName);
+    }
+
+    [AvaloniaFact]
+    public async Task The_keyboard_focus_goes_to_the_new_answer_when_the_question_no_longer_needs_a_name()
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.AddItem("Work", "Write report");
+        await AllAgree(mac, windows);
+        mac.AddSection("Home");
+        await mac.Syncs();
+        windows.Screen.Click("Delete the section Work");
+        Assert.Equal("Name of the new section for the items of Work", windows.Screen.FocusedName);
+
+        await windows.Syncs();
+
+        Assert.Equal("Move the items of Work to Home and delete Work", windows.Screen.FocusedName);
+    }
+
+    [AvaloniaFact]
+    public async Task The_keyboard_focus_stays_in_the_question_when_the_section_of_its_answer_is_deleted_elsewhere()
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.AddSection("Home");
+        mac.AddSection("Spare");
+        mac.AddItem("Work", "Write report");
+        await AllAgree(mac, windows);
+        mac.DeleteSection("Home");
+        await mac.Syncs();
+        windows.Screen.Click("Delete the section Work");
+        Assert.Equal("Move the items of Work to Home and delete Work", windows.Screen.FocusedName);
+
+        await windows.Syncs();
+
+        Assert.Equal("Move the items of Work to Spare and delete Work", windows.Screen.FocusedName);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Write report", "Write report")]
+    [InlineData("Delete Write report", "Delete Write report")]
+    [InlineData("Rename Work", "Collapse Home, 0 of 1 done")]
+    public async Task The_keyboard_focus_follows_an_item_whose_section_is_deleted_elsewhere_or_goes_to_the_next_section(string before, string after)
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.AddSection("Home");
+        mac.AddItem("Work", "Write report");
+        await AllAgree(mac, windows);
+        mac.DeleteSection("Work", "Home");
+        await mac.Syncs();
+        windows.Screen.Shown<Button>().Single(c => Screen.SpokenName(c) == before).Focus();
+        Assert.Equal(before, windows.Screen.FocusedName);
+
+        await windows.Syncs();
+
+        Assert.Equal(["Home 0/1"], windows.Screen.Sections);
+        Assert.Equal(after, windows.Screen.FocusedName);
     }
 
     [AvaloniaFact]
