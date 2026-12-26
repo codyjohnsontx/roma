@@ -47,6 +47,19 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          # A throwaway database that only this job can reach.
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,7 +82,7 @@ jobs:
           grep 'needs these environment variables: ConnectionStrings__Roma, Google__ClientId, Google__ClientSecret, OwnerEmail, SigningKey, EncryptionKey\.' missing.log
           # Nothing listens at the database address, and /health must answer all the same.
           docker run --detach --name roma-server --read-only --tmpfs /tmp --publish 127.0.0.1:8080:8080 \
-            --env ASPNETCORE_FORWARDEDHEADERS_ENABLED=true \
+            --env PublicHost=roma.example \
             --env 'ConnectionStrings__Roma=Host=127.0.0.1;Port=1' \
             --env Google__ClientId=ci --env Google__ClientSecret=ci --env OwnerEmail=ci@example.com \
             --env "SigningKey=$(openssl genrsa 3072 | openssl base64 -A)" \
@@ -80,6 +93,47 @@ jobs:
           test "$(jq -r .status health.json)" = ok
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/)" = 404
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8080/sync/pull?since=0')" = 401
-          # The signing key was accepted and the server knows the outside address is HTTPS.
-          curl --silent --show-error --fail --header 'X-Forwarded-Proto: https' http://127.0.0.1:8080/.well-known/openid-configuration | tee openid.json
-          jq -e '.issuer == "https://127.0.0.1:8080/" and .code_challenge_methods_supported == ["S256"]' openid.json
+          # The signing key was accepted and the server uses the address in its settings.
+          curl --silent --show-error --fail http://127.0.0.1:8080/.well-known/openid-configuration | tee openid.json
+          jq -e '.issuer == "https://roma.example/" and .code_challenge_methods_supported == ["S256"]' openid.json
+      - name: Start two copies at once on an empty database, set up and limited as on the host
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          trap 'for copy in 1 2; do docker logs "copy-$copy"; docker rm --force "copy-$copy"; done' EXIT
+          SigningKey=$(openssl genrsa 3072 | openssl base64 -A)
+          EncryptionKey=$(openssl rand -base64 32)
+          export SigningKey EncryptionKey
+          for copy in 1 2; do
+            docker run --detach --name "copy-$copy" --network host --memory 512m --memory-swap 512m \
+              --env "ASPNETCORE_HTTP_PORTS=1000$copy" --env MigrateOnStart=true --env PublicHost=roma.example \
+              --env 'ConnectionStrings__Roma=Host=localhost;Username=postgres;Password=postgres;Database=postgres' \
+              --env Google__ClientId=ci --env Google__ClientSecret=ci --env OwnerEmail=ci@example.com \
+              --env SigningKey --env EncryptionKey \
+              roma-server
+          done
+          sign_in='connect/authorize?client_id=roma-desktop&response_type=code&redirect_uri=http://127.0.0.1:49152/&scope=openid%20email&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256'
+          for copy in 1 2; do
+            curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-all-errors "http://localhost:1000$copy/health"
+            # Finds the client in the migrated database and sends the browser to Google with the address in the settings.
+            curl --silent --show-error --fail --output /dev/null --write-out '%{redirect_url}' "http://localhost:1000$copy/$sign_in" > google.txt
+            grep '^https://accounts\.google\.com/.*redirect_uri=https%3A%2F%2Froma\.example%2Fsignin-google' google.txt
+          done
+          test "$(psql --host localhost --username postgres --tuples-only --no-align --command 'SELECT "Email" FROM "AllowedUser"')" = ci@example.com
+          for copy in 1 2; do
+            test "$(docker exec "copy-$copy" id -u)" != 0
+            echo "copy-$copy peak memory in bytes: $(docker exec "copy-$copy" cat /sys/fs/cgroup/memory.peak)"
+            test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' "copy-$copy")" = 'true false 0'
+          done
+      - name: Check that a copy says why it stops when the database is down
+        run: |
+          set -euo pipefail
+          if docker run --rm --env MigrateOnStart=true --env 'ConnectionStrings__Roma=Host=127.0.0.1;Port=1' \
+            --env Google__ClientId=ci --env Google__ClientSecret=ci --env OwnerEmail=ci@example.com \
+            --env "SigningKey=$(openssl genrsa 3072 | openssl base64 -A)" --env "EncryptionKey=$(openssl rand -base64 32)" \
+            roma-server > down.log 2>&1; then
+            echo "The image started without its database."
+            exit 1
+          fi
+          grep 'could not reach or migrate the database' down.log

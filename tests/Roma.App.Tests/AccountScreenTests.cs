@@ -168,7 +168,7 @@ public sealed class AccountScreenTests : ScreenTest
         await SignedIn();
         _server.Offline.Add("*");
         var screen = Start();
-        await Until(screen, () => _account!.Message is not null);
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Offline);
 
         Assert.DoesNotContain(screen.Texts, t => t.Contains("could not reach", StringComparison.Ordinal));
         screen.Click(SignedInMenu);
@@ -376,7 +376,7 @@ public sealed class AccountScreenTests : ScreenTest
 
         _server.Offline.Add("*");
         screen = Start(width, height);
-        await Until(screen, () => _account!.Message is not null);
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Offline);
         screen.Click(SignedInMenu);
         Draw("offline");
 

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 namespace Roma.Server;
 
@@ -20,6 +21,12 @@ public static class Settings
     /// <summary>AllowList (the default) or Open.</summary>
     public const string SignUpMode = "SignUpMode";
 
+    /// <summary>The host name people reach the server at over HTTPS, when something in front of it handles HTTPS.</summary>
+    public const string PublicHost = "PublicHost";
+
+    /// <summary>True to create or update the tables before the server answers. Off by default.</summary>
+    public const string MigrateOnStart = "MigrateOnStart";
+
     private static readonly string[] Required = [Database, GoogleClientId, GoogleClientSecret, OwnerEmail, SigningKey, EncryptionKey];
 
     /// <summary>Throws a message that names every missing setting, or the first one that cannot be used.</summary>
@@ -31,8 +38,19 @@ public static class Settings
             throw Missing(missing);
         }
 
+        CheckDatabase(configuration);
         ReadSigningKey(configuration);
         ReadEncryptionKey(configuration);
+        if (configuration[PublicHost] is { Length: > 0 } host && Uri.CheckHostName(host) == UriHostNameType.Unknown)
+        {
+            throw new InvalidOperationException($"{PublicHost} must be only a host name, without https:// or a path.");
+        }
+
+        if (configuration[MigrateOnStart] is { Length: > 0 } migrate && !bool.TryParse(migrate, out _))
+        {
+            throw new InvalidOperationException($"{MigrateOnStart} must be true or false.");
+        }
+
         if (!IsOpen(configuration) && configuration[SignUpMode] is { Length: > 0 } mode && !Is(mode, "AllowList"))
         {
             throw new InvalidOperationException($"{SignUpMode} must be AllowList or Open.");
@@ -73,8 +91,27 @@ public static class Settings
             : throw new InvalidOperationException($"{EncryptionKey} must be 32 random bytes, written in base64.");
     }
 
+    private static void CheckDatabase(IConfiguration configuration)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(new NpgsqlConnectionStringBuilder(Get(configuration, Database)).Host))
+            {
+                return;
+            }
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException)
+        {
+            // Npgsql's own message can repeat the string, which holds the password.
+        }
+
+        throw new InvalidOperationException($"{Variable(Database)} must be a connection string in the .NET form: Host=...;Database=...;Username=...;Password=...");
+    }
+
+    private static string Variable(string name) => name.Replace(":", "__");
+
     private static bool Is(string? value, string expected) => string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
 
     private static InvalidOperationException Missing(IEnumerable<string> names) =>
-        new($"Roma.Server needs these environment variables: {string.Join(", ", names.Select(n => n.Replace(":", "__")))}. README.md describes them.");
+        new($"Roma.Server needs these environment variables: {string.Join(", ", names.Select(Variable))}. README.md describes them.");
 }

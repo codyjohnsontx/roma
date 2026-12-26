@@ -7,7 +7,7 @@ using Xunit;
 namespace Roma.Server.Tests;
 
 /// <summary>
-/// A new, migrated database for each test, dropped afterwards, on the Postgres server that
+/// A new database for each test, migrated unless Prepare is overridden, dropped afterwards, on the Postgres server that
 /// ROMA_TEST_POSTGRES names. Without that variable the tests are skipped, except in CI, where they fail.
 /// </summary>
 public abstract class PostgresDatabase : IAsyncLifetime
@@ -39,8 +39,11 @@ public abstract class PostgresDatabase : IAsyncLifetime
         };
         _database = database.ToString();
         _server = NewServer();
-        await Use(context => context.Database.MigrateAsync(Cancel));
+        await Prepare();
     }
+
+    /// <summary>Makes the database before each test, with its tables unless overridden.</summary>
+    protected virtual Task Prepare() => Use(context => context.Database.MigrateAsync(Cancel));
 
     public virtual async ValueTask DisposeAsync()
     {
@@ -53,7 +56,7 @@ public abstract class PostgresDatabase : IAsyncLifetime
     }
 
     /// <summary>Another server on the same database with the same settings, as after a restart.</summary>
-    protected WebApplicationFactory<Program> NewServer() => TestServer.Create(_database, Google);
+    protected WebApplicationFactory<Program> NewServer(params (string Name, string? Value)[] changes) => TestServer.Create(_database, Google, changes);
 
     /// <summary>A connection of its own, to hold locks that a request has to wait for.</summary>
     protected async Task<NpgsqlConnection> Connect()

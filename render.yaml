@@ -1,0 +1,34 @@
+# The server on Render's free plan. Render asks for each value marked "sync: false" in its dashboard, and none of them
+# is ever written here. "Deploying" in README.md says what they are.
+services:
+  - type: web
+    name: roma-server
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      # The port Render sends requests to.
+      - key: ASPNETCORE_HTTP_PORTS
+        value: "10000"
+      - key: MigrateOnStart
+        value: "true"
+      # Render fills in the address it gave the service.
+      - key: PublicHost
+        fromService:
+          type: web
+          name: roma-server
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+      - key: ConnectionStrings__Roma
+        sync: false
+      - key: Google__ClientId
+        sync: false
+      - key: Google__ClientSecret
+        sync: false
+      - key: OwnerEmail
+        sync: false
+      - key: SigningKey
+        sync: false
+      - key: EncryptionKey
+        sync: false

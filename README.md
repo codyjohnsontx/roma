@@ -66,7 +66,7 @@ dotnet ef migrations add <Name> --project src/Roma.Storage
 
 Roma is a complete app with nobody signed in. Signing in lets a server [sync the list](#sync-between-computers) between computers.
 
-The server's address is the `RomaServerAddress` property in `src/Roma.App/Roma.App.csproj`. It is empty, and while it is empty the app shows no sign-in and makes no network call. To turn sign-in on for every build, CI builds included, put the address there and commit it:
+The server's address is the `RomaServerAddress` property in `src/Roma.App/Roma.App.csproj`. It is empty, and while it is empty the app shows no sign-in and makes no network call. To turn sign-in on for every build, CI builds included, put the address there and commit it. [Deploying](#deploying) has the steps from the start.
 
 ```xml
 <RomaServerAddress>https://roma.example.com</RomaServerAddress>
@@ -99,22 +99,26 @@ What the app does for each answer of the server is in the [table below](#sync). 
 
 ## Server
 
-The server signs people in and syncs the app's data between their computers. It is not deployed anywhere.
+The server signs people in and syncs the app's data between their computers. It is not deployed anywhere. [Deploying](#deploying) lists the steps to host it and to give the app its address.
 
 It reads its settings from environment variables. If one is missing or cannot be used, the server does not start, and the error names it.
 
 | Variable | Value |
 |---|---|
-| `ConnectionStrings__Roma` | The Postgres connection string. |
+| `ConnectionStrings__Roma` | The Postgres connection string in its .NET form, `Host=...;Database=...;Username=...;Password=...`. |
 | `Google__ClientId`, `Google__ClientSecret` | A Google OAuth client of the type "Web application". Its redirect address is the server's own address followed by `/signin-google`. |
 | `OwnerEmail` | The owner's Google email. It is put on the allow list each time the database is migrated. |
 | `SigningKey` | Signs tokens. Make one with `openssl genrsa 3072 \| openssl base64 -A`. |
 | `EncryptionKey` | Encrypts tokens. Make one with `openssl rand -base64 32`. |
 | `SignUpMode` | Optional. `AllowList` (the default) lets in only the emails in the `AllowedUser` table. `Open` lets in anyone with a Google account. |
+| `PublicHost` | Optional. The host name people reach the server at, without `https://`, when something in front of it handles HTTPS. |
+| `MigrateOnStart` | Optional. `true` creates or updates the tables before the server answers. `false` is the default. |
 
 The two keys live in the environment so that they stay the same when the host restarts the server with an empty disk. Changing either one signs everybody out.
 
-`GET /health` replies `{"status":"ok"}`, which means only that the server process is running. It does not check the database and answers while the database is down. The server does not create or migrate the database when it starts.
+`GET /health` replies `{"status":"ok"}`, which means only that the server process is running. It does not check the database and answers while the database is down.
+
+With `MigrateOnStart` set to `true`, copies that start at the same time wait for each other. If the server cannot reach or migrate the database, it writes the reason to its log and stops, and the host has to start it again. Without the setting, migrate the database with `dotnet ef database update --project src/Roma.Server`, with the variables above set.
 
 ### Sign-in
 
@@ -131,7 +135,7 @@ The allow list is checked at each sign-in, at each refresh and at each sync requ
 INSERT INTO "AllowedUser" ("Email") VALUES ('friend@example.com');
 ```
 
-Sign-in works only over HTTPS. Behind a host that handles HTTPS itself, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so that the server knows the original address was HTTPS.
+Sign-in works only over HTTPS. Behind a host that handles HTTPS itself, set `PublicHost`. The server then uses `https://<PublicHost>` as its own address for every request, including the callback address it gives Google. It takes no address from the request and reads no `X-Forwarded` header. The host in front has to redirect plain HTTP to HTTPS, as Render does.
 
 ### Sync
 
@@ -202,13 +206,58 @@ docker run --rm --publish 127.0.0.1:8080:8080 --env-file server.env roma-server
 curl http://127.0.0.1:8080/health
 ```
 
-The image listens on port 8080, runs as a user without root rights and holds no passwords or keys. The [Server workflow](.github/workflows/server.yml) builds it and runs the tests for every pull request and every push to `main`.
+The image listens on port 8080, runs as a user without root rights and holds no passwords or keys. The [Server workflow](.github/workflows/server.yml) runs the tests for every pull request and every push to `main`. It also builds the image and starts two copies at once on an empty database, each with 512 MB of memory.
 
 A change to a stored type needs a migration for the server too:
 
 ```bash
 dotnet ef migrations add <Name> --project src/Roma.Server
 ```
+
+### Deploying
+
+The server is meant to run on Render from the `Dockerfile` and [`render.yaml`](render.yaml), with its database on Neon. Do these steps in order. Each account is on a free plan and needs no card. If one asks for a card, stop there. Never put a value in the repository.
+
+1. **Neon.** Create an account on the Free plan and a project with Postgres 18. Under **Connect**, turn connection pooling off, choose **.NET** and copy the connection string. It starts with `Host=`.
+2. **Google Cloud.** Create a project without a billing account. Set up the OAuth consent screen for **External** users and publish the app, because until then only listed test users can sign in. Create an OAuth client of the type **Web application** and copy its client ID and client secret. Its redirect address comes in step 5.
+3. **Keys.** Run each command once. Save both results in a password manager, because new ones sign everybody out.
+
+   ```bash
+   openssl genrsa 3072 | openssl base64 -A   # SigningKey
+   openssl rand -base64 32                   # EncryptionKey
+   ```
+
+4. **Render.** Create an account and a workspace on the free Hobby plan. Then create a **Blueprint** from this repository, check that `roma-server` has the **Free** instance type, and fill in what it asks for:
+
+   | Name | Value |
+   |---|---|
+   | `ConnectionStrings__Roma` | The connection string from step 1. |
+   | `Google__ClientId`, `Google__ClientSecret` | The client from step 2. |
+   | `OwnerEmail` | The Google email that may sign in first. |
+   | `SigningKey`, `EncryptionKey` | The two keys from step 3. |
+
+   `render.yaml` sets the rest, including `PublicHost`. Render shows the service's address, `https://<name>.onrender.com`.
+5. **Google Cloud again.** Add `https://<name>.onrender.com/signin-google` to the client's authorized redirect URIs.
+
+From then on Render deploys each commit on `main` once all its checks pass.
+
+**Check the server.** Open `https://<name>.onrender.com/health`, which should show `{"status":"ok"}`. The free server sleeps after 15 minutes without requests, so the first reply can take about a minute. Then open this address in a browser and pick the owner's Google account:
+
+```text
+https://<name>.onrender.com/connect/authorize?client_id=roma-desktop&response_type=code&redirect_uri=http://127.0.0.1:49152/&scope=openid%20email&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256
+```
+
+Sign-in works if the browser ends at an address that starts with `http://127.0.0.1:49152/?code=`. The page itself does not load, because no app is listening there. If the service does not start, its log in Render names the setting or the database problem.
+
+**Give the app the address.** Do this once the server works:
+
+1. Set `RomaServerAddress` in `src/Roma.App/Roma.App.csproj` to `https://<name>.onrender.com` and get that change onto `main`. The address is public, so it may be in the repository. Builds made before this have no sign-in.
+2. Install the app from the [Desktop workflow](#downloading-a-ci-build)'s run for that commit on each computer.
+3. On each one, choose **Sign in with Google** in the account menu at the top right, with the owner's account. The menu should then say "Synced". An item added on one computer appears on the other within about 5 minutes.
+
+**Free hours.** Neon's Free plan runs the smallest database for about 400 hours a month, and Render's runs one server all month. A signed-in app syncs every 5 minutes, which keeps both awake while it is open. If the hours run out, sync stops until the next month. The app keeps working and sends its changes after that.
+
+**Stop deploying.** On Render, first set **Auto Sync** to **No** in the Blueprint's settings, because a sync puts the values in `render.yaml` back. Then turn **Auto-Deploy** off in the service's settings. The last deployed version keeps running. To take the server offline too, suspend the service there. The data stays in Neon, and the app keeps working on each computer without sync.
 
 ## Downloading a CI build
 
