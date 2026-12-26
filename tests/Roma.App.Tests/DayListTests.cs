@@ -3,6 +3,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Roma.Core.Days;
+using Roma.Storage;
 using Xunit;
 
 namespace Roma.App.Tests;
@@ -396,6 +397,21 @@ public sealed class DayListTests : ScreenTest
     }
 
     [AvaloniaFact]
+    public void Removing_an_item_moves_the_focus_to_the_question_of_the_row_that_takes_its_place()
+    {
+        SeedMockupDay();
+        var screen = Start();
+        screen.Click("Delete Stretch");
+        screen.Click("Delete Practice guitar");
+
+        screen.Click("Remove Practice guitar from today only");
+
+        // Stretch is still asking, so it shows its answers and no check box.
+        Assert.Equal(["[ ] Call the bank"], screen.Items("Personal"));
+        Assert.Equal("Remove Stretch from today only", screen.FocusedName);
+    }
+
+    [AvaloniaFact]
     public void Tags_show_routine_items_carried_items_and_saved_timer_setups()
     {
         Seed(list =>
@@ -445,6 +461,51 @@ public sealed class DayListTests : ScreenTest
         screen.Settle();
         Assert.Equal("Thursday, December 24", screen.Date);
         Assert.Equal(["[ ] Inbox to zero | every day | 15 min", "[ ] Write release notes | carried 2 days | 2 x 50/10"], screen.Items("Work"));
+    }
+
+    [AvaloniaFact]
+    public void The_new_day_does_not_bring_back_an_item_that_a_second_copy_of_Roma_checked_off()
+    {
+        SeedMockupDay();
+        var screen = Start();
+        // A second copy checks the item off on Tuesday. This window has not read that and shows it open.
+        var other = ChecklistStore.Load(RomaDatabase.Open(DbPath, Clock));
+        var bank = other.Checklist.OneOffItems.Single(i => i.Title == "Call the bank");
+        other.Checklist.SetDone(Dec22, ItemKind.OneOff, bank.Id, true);
+        other.Save();
+        Assert.Contains("[ ] Call the bank", screen.Items("Personal"));
+
+        Clock.Advance(TimeSpan.FromDays(1));
+        screen.Settle();
+
+        // It was done on Tuesday, so Wednesday does not carry it over, and its done day stays Tuesday.
+        Assert.Equal("Wednesday, December 23", screen.Date);
+        Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
+        Assert.Contains(SavedChecklist().GetDay(Dec22).Sections[0].Items, i => i.Title == "Call the bank" && i.IsDone);
+    }
+
+    [AvaloniaFact]
+    public void The_new_day_keeps_a_change_that_could_not_be_saved_yet()
+    {
+        Seed(list => list.AddSection("Work"));
+        var screen = Start();
+        Sql("ALTER TABLE OneOffItem RENAME TO Hidden");
+        screen.Type("New item in Work", "Reply to Sam");
+        screen.Press(PhysicalKey.Enter);
+
+        // The saved list has no such item, so reading it again now would lose it.
+        Clock.Advance(TimeSpan.FromDays(1));
+        screen.Settle();
+
+        Assert.Equal("Wednesday, December 23", screen.Date);
+        Assert.Equal(["[ ] Reply to Sam | carried from yesterday"], screen.Items("Work"));
+        Assert.StartsWith("Roma could not save your last change.", screen.SaveError);
+
+        Sql("ALTER TABLE Hidden RENAME TO OneOffItem");
+        screen.Click<CheckBox>("Reply to Sam");
+
+        Assert.Null(screen.SaveError);
+        Assert.Equal(["[x] Reply to Sam"], SavedItems("Work"));
     }
 
     [AvaloniaFact]

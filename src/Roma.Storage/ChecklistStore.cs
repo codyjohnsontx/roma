@@ -24,6 +24,10 @@ public sealed class ChecklistStore
 
     public Checklist Checklist { get; }
 
+    /// <summary>Reads the checklist again, as a new store. This one is left as it is.</summary>
+    /// <exception cref="RomaDatabaseException">The stored rows cannot be read.</exception>
+    public ChecklistStore Reload() => Load(_database);
+
     /// <exception cref="RomaDatabaseException">The stored rows cannot be read.</exception>
     public static ChecklistStore Load(RomaDatabase database)
     {
@@ -72,6 +76,16 @@ public sealed class ChecklistStore
 
         context.SaveChanges();
         _saved = rows;
+    }
+
+    /// <summary>True while the checklist holds a change that is not saved, which it does after a failed <see cref="Save()"/>.</summary>
+    public bool HasUnsavedChanges
+    {
+        get
+        {
+            var rows = Rows(Checklist);
+            return rows.Count != _saved.Count || rows.Any(r => !r.Value.Equals(_saved.GetValueOrDefault(r.Key)));
+        }
     }
 
     public bool IsCollapsed(Guid sectionId) => _collapsed.Contains(sectionId);

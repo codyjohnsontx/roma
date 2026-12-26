@@ -18,7 +18,7 @@ public sealed class DayListViewModel : ObservableObject
     // would fire late after the computer sleeps or the clock is changed.
     private static readonly TimeSpan LongestDayCheckWait = TimeSpan.FromMinutes(1);
 
-    private readonly ChecklistStore _store;
+    private ChecklistStore _store;
     private ITimer? _dayTimer;
     private DateOnly _day;
     private string _dateText = "";
@@ -73,7 +73,10 @@ public sealed class DayListViewModel : ObservableObject
         }
     }
 
-    /// <summary>Shows the new day if one has started. Returns true when it has, so the list on screen changed.</summary>
+    /// <summary>
+    /// Shows the new day if one has started. Returns true when it has, so the list on screen changed.
+    /// The new day is made from the saved list, because a second copy of Roma may have changed it.
+    /// </summary>
     public bool ShowNewDay()
     {
         if (Checklist.Today == _day)
@@ -86,6 +89,7 @@ public sealed class DayListViewModel : ObservableObject
             item.IsAskingDelete = false;
         }
 
+        ReadSaved();
         Refresh();
         return true;
     }
@@ -248,4 +252,31 @@ public sealed class DayListViewModel : ObservableObject
         var untilNextDay = Clock.UntilNextDay();
         return untilNextDay < LongestDayCheckWait ? untilNextDay : LongestDayCheckWait;
     }
+
+    /// <summary>
+    /// Reads the saved list again. A change here that is not saved yet is saved first, and while that fails
+    /// the list stays as it is, because the change would be lost.
+    /// </summary>
+    private void ReadSaved()
+    {
+        if (_store.HasUnsavedChanges)
+        {
+            Save();
+        }
+
+        if (!_store.HasUnsavedChanges)
+        {
+            try
+            {
+                ReadAgain();
+            }
+            catch (RomaDatabaseException)
+            {
+                // The list in memory is still right for this copy, and the next change says what is wrong.
+            }
+        }
+    }
+
+    /// <exception cref="RomaDatabaseException">The stored rows cannot be read. Nothing here has changed.</exception>
+    private void ReadAgain() => _store = _store.Reload();
 }

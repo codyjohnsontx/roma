@@ -206,7 +206,9 @@ public partial class DayListView : UserControl
         }
         else
         {
-            FocusOn(section.Items[Math.Min(index, section.Items.Count - 1)], "Check");
+            // A row that is asking its delete question shows the answers in place of its check box.
+            var next = section.Items[Math.Min(index, section.Items.Count - 1)];
+            FocusOn(next, next.IsAskingDelete ? "TodayOnly" : "Check");
         }
     }
 
