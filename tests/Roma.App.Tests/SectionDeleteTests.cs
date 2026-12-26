@@ -235,7 +235,7 @@ public sealed class SectionDeleteTests : ScreenTest
         Assert.Equal(["No section 0/2", "Home 0/1", "Errands 0/0"], screen.Sections);
         Assert.Equal(["[ ] Inbox to zero | every day | 15 min", "[ ] Write report"], screen.Items("No section"));
         Assert.Equal("0 of 3 done", screen.Progress);
-        Assert.Equal(["2 items lost their section, because it was deleted on another computer. Choose the section they move to."], screen.SectionQuestions);
+        Assert.Equal(["2 items lost their section, because it was deleted. Choose the section they move to."], screen.SectionQuestions);
         // It is no section: nothing to rename, move, delete or add to, and its question cannot be closed.
         foreach (var name in new[] { "Rename No section", "Move No section up", "Move No section down", "Delete the section No section", "Keep the section No section", "Add item to No section" })
         {
@@ -262,6 +262,21 @@ public sealed class SectionDeleteTests : ScreenTest
     }
 
     [AvaloniaFact]
+    public void Deleting_the_last_item_without_a_section_moves_the_focus_to_the_next_section()
+    {
+        SeedDay();
+        DeleteBehindTheItems("Home");
+        var screen = Start();
+        Assert.Equal(["No section 0/1", "Work 0/2", "Errands 0/0"], screen.Sections);
+
+        screen.Button("Delete Water the plants").Focus(NavigationMethod.Tab);
+        screen.Press(PhysicalKey.Enter);
+
+        Assert.Equal(["Work 0/2", "Errands 0/0"], screen.Sections);
+        Assert.Equal("Collapse Work, 0 of 2 done", screen.FocusedName);
+    }
+
+    [AvaloniaFact]
     public void With_no_section_left_the_items_without_one_go_into_a_new_one()
     {
         Seed(list => list.AddOneOffItem(Dec22, list.AddSection("Work").Id, "Write report"));
@@ -269,7 +284,7 @@ public sealed class SectionDeleteTests : ScreenTest
         var screen = Start();
 
         Assert.Equal(["No section 0/1"], screen.Sections);
-        Assert.Equal(["1 item lost its section, because it was deleted on another computer. There is no section left, so name a new one for it."], screen.SectionQuestions);
+        Assert.Equal(["1 item lost its section, because it was deleted. There is no section left, so name a new one for it."], screen.SectionQuestions);
 
         screen.Type("Name of the new section for the items without a section", "Office");
         screen.Click("Move the items without a section to the new section");
@@ -289,7 +304,7 @@ public sealed class SectionDeleteTests : ScreenTest
         screen.Press(PhysicalKey.Enter);
 
         Assert.Equal(["No section 0/1", "Office 0/0"], screen.Sections);
-        Assert.Equal(["1 item lost its section, because it was deleted on another computer. Choose the section it moves to."], screen.SectionQuestions);
+        Assert.Equal(["1 item lost its section, because it was deleted. Choose the section it moves to."], screen.SectionQuestions);
         screen.Click("Move the items without a section to Office");
         Assert.Equal(["Office 0/1"], screen.Sections);
     }

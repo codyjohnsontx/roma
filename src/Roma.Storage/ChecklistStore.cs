@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Roma.Core.Days;
 using Roma.Core.Timers;
+using Roma.Data;
 
 namespace Roma.Storage;
 
@@ -95,7 +96,8 @@ public sealed class ChecklistStore
                 context.RoutineItems.AsNoTracking().ToList(),
                 context.RoutineChecks.AsNoTracking().ToList(),
                 context.OneOffItems.AsNoTracking().ToList(),
-                context.TimeEntries.AsNoTracking().ToList());
+                context.TimeEntries.AsNoTracking().ToList(),
+                context.Sections.IgnoreQueryFilters().Where(s => EF.Property<bool>(s, SyncColumns.IsDeleted)).Select(s => s.Id).ToList());
             return new ChecklistStore(database, checklist, context.Set<CollapsedSection>().AsNoTracking().Select(c => c.SectionId).ToList());
         }
         catch (Exception e) when (e is not RomaDatabaseException)

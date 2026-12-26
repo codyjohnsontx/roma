@@ -112,6 +112,12 @@
                   </StackPanel>
                 </Border>
 
+                <!-- The items whose section has not arrived only show. There is nothing to answer. -->
+                <Border Classes="row" IsVisible="{Binding IsNotArrived}">
+                  <TextBlock Name="SectionNotArrived" Margin="{DynamicResource RomaAddRowPadding}" Text="{Binding NotArrivedText}" TextWrapping="Wrap"
+                             AutomationProperties.LiveSetting="Polite" />
+                </Border>
+
                 <StackPanel IsVisible="{Binding !IsCollapsed}">
                   <ItemsControl ItemsSource="{Binding Items}">
                     <ItemsControl.ItemTemplate>
@@ -123,11 +129,12 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" Margin="{DynamicResource RomaRowPadding}" ColumnSpacing="{DynamicResource RomaSmallGap}"
                                   IsVisible="{Binding !IsAskingDelete}">
                               <CheckBox Name="Check" Classes="round" IsChecked="{Binding IsDone}" IsCheckedChanged="OnCheckChanged" VerticalAlignment="Top"
+                                        IsEnabled="{Binding CanChange}"
                                         AutomationProperties.Name="{Binding Title}"
                                         AutomationProperties.HelpText="{Binding TagsText}" />
                               <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="{DynamicResource RomaRowTextMargin}"
                                          ItemSpacing="{DynamicResource RomaGap}" LineSpacing="{DynamicResource RomaSmallGap}">
-                                <Button Name="OpenTimer" Classes="text" Click="OnOpenTimer" VerticalAlignment="Center"
+                                <Button Name="OpenTimer" Classes="text" Click="OnOpenTimer" VerticalAlignment="Center" IsEnabled="{Binding CanChange}"
                                         AutomationProperties.Name="{Binding TimerName}" ToolTip.Tip="Open the timer">
                                   <TextBlock Name="Title" Text="{Binding Title}" TextWrapping="Wrap" Classes.done="{Binding IsDone}" />
                                 </Button>
@@ -145,7 +152,7 @@
                                                      AutomationProperties.Name="{Binding StreakSpoken}"
                                                      IsVisible="{Binding StreakText, Converter={x:Static ObjectConverters.IsNotNull}}" />
                               </WrapPanel>
-                              <Button Grid.Column="2" Name="Delete" Classes="quiet icon" Click="OnDelete" VerticalAlignment="Top"
+                              <Button Grid.Column="2" Name="Delete" Classes="quiet icon" Click="OnDelete" VerticalAlignment="Top" IsVisible="{Binding CanChange}"
                                       AutomationProperties.Name="{Binding DeleteName}" ToolTip.Tip="Delete">
                                 <Path Classes="icon" Data="{DynamicResource RomaDeleteIcon}" />
                               </Button>

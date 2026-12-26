@@ -105,7 +105,7 @@ public partial class DayListView : UserControl
             && this.IsVisualAncestorOf(control))
         {
             var section = List.Sections.FirstOrDefault(s => ReferenceEquals(s, row) || s.Items.Contains(row) || s.Targets.Contains(row));
-            _focusBefore = new(control, name, row, section, section?.Items.IndexOf((row as ItemViewModel)!) ?? -1,
+            _focusBefore = new(control, name, row, section, section is null ? -1 : List.Sections.IndexOf(section), section?.Items.IndexOf((row as ItemViewModel)!) ?? -1,
                 control is TextBox box ? (box.SelectionStart, box.SelectionEnd) : null);
         }
     }
@@ -119,13 +119,15 @@ public partial class DayListView : UserControl
 
         _focusBefore = null;
         UpdateLayout();
-        if (before.Control.IsFocused && this.IsVisualAncestorOf(before.Control))
+        if (before.Control.IsFocused && CanHoldFocus(before.Control) && this.IsVisualAncestorOf(before.Control))
         {
             return;
         }
 
         var method = MainView.FocusMethod(this);
-        if (FocusOn(before.Row, before.Name, method) is { } control)
+        // An item whose section was deleted elsewhere has a new row in the section it moved to.
+        var row = before.Row is ItemViewModel item ? FindItem(item.Kind, item.Id) ?? before.Row : before.Row;
+        if (FocusOn(row, before.Name, method) is { } control)
         {
             if (control is TextBox box && before.Selection is var (start, end))
             {
@@ -133,10 +135,32 @@ public partial class DayListView : UserControl
                 box.SelectionEnd = end;
             }
         }
-        else if (before.Section is { } section && List.Sections.Contains(section) && before.Index >= 0)
+        else if (List.Sections.FirstOrDefault(s => s.Items.Contains(row)) is { } holder)
         {
-            // The row is gone, so the focus goes where it goes when a row is deleted here.
-            FocusNeighbour(section, before.Index, method);
+            if (FocusOn(row, "OpenTimer", method) is null)
+            {
+                FocusSection(holder, method);
+            }
+        }
+        else if (before.Section is { } section && List.Sections.Contains(section))
+        {
+            if (before.Index >= 0)
+            {
+                // The row is gone, so the focus goes where it goes when a row is deleted here.
+                FocusNeighbour(section, before.Index, method);
+            }
+            else if (section.IsAskingDelete)
+            {
+                FocusOnQuestion(section, method);
+            }
+            else
+            {
+                FocusSection(section, method);
+            }
+        }
+        else if (before.SectionIndex >= 0)
+        {
+            FocusSectionAt(before.SectionIndex, method);
         }
         else
         {
@@ -147,12 +171,14 @@ public partial class DayListView : UserControl
     /// <summary>Focuses the title of an item, or the first button of the screen when the item's row is not showing.</summary>
     internal void FocusItem(ItemKind kind, Guid id)
     {
-        var item = List.Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == kind && i.Id == id);
-        if (item is null || FocusOn(item, "OpenTimer") is not { IsEffectivelyVisible: true })
+        if (FindItem(kind, id) is not { } item || FocusOn(item, "OpenTimer") is null)
         {
             PastDays.Focus(MainView.FocusMethod(this));
         }
     }
+
+    private ItemViewModel? FindItem(ItemKind kind, Guid id) =>
+        List.Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == kind && i.Id == id);
 
     private void OnPastDays(object? sender, RoutedEventArgs e) => List.OpenHistory();
 
@@ -262,7 +288,7 @@ public partial class DayListView : UserControl
 
     private void OnSectionQuestionKey(object? sender, KeyEventArgs e)
     {
-        // The items without a section have no question to close.
+        // The question of the items without a section cannot be closed.
         if (e.Key == Key.Escape && Section(sender).IsReal)
         {
             KeepSection(Section(sender));
@@ -273,7 +299,10 @@ public partial class DayListView : UserControl
     private void KeepSection(SectionViewModel section)
     {
         section.KeepSection();
-        FocusOn(section, "DeleteSection");
+        if (FocusOn(section, "DeleteSection") is null)
+        {
+            FocusSection(section);
+        }
     }
 
     private void Replace(SectionViewModel section)
@@ -283,7 +312,7 @@ public partial class DayListView : UserControl
         // The new section holds the items now.
         if (List.Sections.FirstOrDefault(s => !before.Contains(s.Id)) is { } added)
         {
-            FocusOn(added, "Toggle");
+            FocusSection(added);
         }
     }
 
@@ -301,31 +330,44 @@ public partial class DayListView : UserControl
         }
         else if (List.Sections.FirstOrDefault(s => s.Id == moveItemsTo) is { } target)
         {
-            FocusOn(target, "Toggle");
-        }
-        else if (List.Sections.Count > 0)
-        {
-            FocusOn(List.Sections[Math.Min(index, List.Sections.Count - 1)], "Toggle");
+            FocusSection(target);
         }
         else
         {
-            NewSection.Focus();
+            FocusSectionAt(index);
         }
     }
 
-    private void FocusOnQuestion(SectionViewModel section)
+    private void FocusOnQuestion(SectionViewModel section, NavigationMethod method = NavigationMethod.Directional)
     {
         if (section.CanDeleteAtOnce)
         {
-            FocusOn(section, "ConfirmDelete");
+            FocusOn(section, "ConfirmDelete", method);
         }
         else if (section.NeedsNewSection)
         {
-            FocusOn(section, "ReplacementName");
+            FocusOn(section, "ReplacementName", method);
         }
         else
         {
-            FocusOn(section.Targets[0], "MoveTo");
+            FocusOn(section.Targets[0], "MoveTo", method);
+        }
+    }
+
+    /// <summary>Focuses the header of a section, which is a text box while the section is being renamed.</summary>
+    private void FocusSection(SectionViewModel section, NavigationMethod method = NavigationMethod.Directional) =>
+        FocusOn(section, section.IsRenaming ? "RenameBox" : "Toggle", method);
+
+    /// <summary>Focuses the section that took the place of one that went away, or the box for a new one when none is left.</summary>
+    private void FocusSectionAt(int index, NavigationMethod method = NavigationMethod.Directional)
+    {
+        if (List.Sections.Count > 0)
+        {
+            FocusSection(List.Sections[Math.Min(index, List.Sections.Count - 1)], method);
+        }
+        else
+        {
+            NewSection.Focus(method);
         }
     }
 
@@ -399,18 +441,29 @@ public partial class DayListView : UserControl
         FocusOn(item, "Delete");
     }
 
-    /// <summary>When the item's row goes away, focus moves to the row that took its place, or to the add row.</summary>
+    /// <summary>
+    /// When the item's row goes away, focus moves to the row that took its place, or to the add row.
+    /// The items without a section have no add row. Their box goes away with the last one, and focus moves to the next section.
+    /// </summary>
     private void RemoveThenFocusNeighbour(ItemViewModel item, Action remove)
     {
         var section = List.Sections.FirstOrDefault(s => s.Items.Contains(item));
-        var index = section?.Items.IndexOf(item) ?? -1;
-        remove();
-        if (section is null || section.Items.Contains(item) || !List.Sections.Contains(section))
+        if (section is null)
         {
             return;
         }
 
-        FocusNeighbour(section, index, NavigationMethod.Directional);
+        var sectionIndex = List.Sections.IndexOf(section);
+        var index = section.Items.IndexOf(item);
+        remove();
+        if (!List.Sections.Contains(section))
+        {
+            FocusSectionAt(sectionIndex);
+        }
+        else if (!section.Items.Contains(item))
+        {
+            FocusNeighbour(section, index, NavigationMethod.Directional);
+        }
     }
 
     private void FocusNeighbour(SectionViewModel section, int index, NavigationMethod method)
@@ -421,20 +474,23 @@ public partial class DayListView : UserControl
         }
         else
         {
-            FocusOn(section.Items[Math.Min(index, section.Items.Count - 1)], "Check", method);
+            var item = section.Items[Math.Min(index, section.Items.Count - 1)];
+            FocusOn(item, item.IsAskingDelete ? "TodayOnly" : "Check", method);
         }
     }
 
-    /// <summary>Focuses the named control of the row that shows <paramref name="row"/>.</summary>
+    /// <summary>Focuses the named control of the row that shows <paramref name="row"/>. Null when it is not there, hidden or disabled.</summary>
     private Control? FocusOn(object row, string name, NavigationMethod method = NavigationMethod.Directional)
     {
         // Rows that were just added or moved get their controls in the layout pass.
         UpdateLayout();
-        var control = this.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && ReferenceEquals(c.DataContext, row));
+        var control = this.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && ReferenceEquals(c.DataContext, row) && CanHoldFocus(c));
         control?.Focus(method);
         return control;
     }
 
-    /// <summary>Where the keyboard focus was: a control of a row, and for an item its place in its section.</summary>
-    private sealed record FocusPlace(Control Control, string Name, object Row, SectionViewModel? Section, int Index, (int Start, int End)? Selection);
+    private static bool CanHoldFocus(Control control) => control is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true };
+
+    /// <summary>Where the keyboard focus was: a control of a row, the place of its section, and for an item its place in there.</summary>
+    private sealed record FocusPlace(Control Control, string Name, object Row, SectionViewModel? Section, int SectionIndex, int Index, (int Start, int End)? Selection);
 }

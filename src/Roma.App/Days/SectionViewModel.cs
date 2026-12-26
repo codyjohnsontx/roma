@@ -8,6 +8,8 @@ namespace Roma.App.Days;
 /// One section box of the day list: its header, its items and its add row, and the question it asks before it is deleted.
 /// The box of the items whose section is gone (<see cref="Checklist.NoSection"/>) is one too. It is no section,
 /// so it has nothing to rename, move, delete or add to, and it always asks where its items belong.
+/// So is the box of the items whose section has not arrived (<see cref="Checklist.SectionNotArrived"/>), which asks nothing
+/// and only shows its items.
 /// </summary>
 public sealed class SectionViewModel : ObservableObject
 {
@@ -29,14 +31,22 @@ public sealed class SectionViewModel : ObservableObject
     {
         _list = list;
         Id = id;
-        _isAskingDelete = !IsReal;
+        _isAskingDelete = id == Checklist.NoSection;
     }
 
     public Guid Id { get; }
     public ObservableCollection<ItemViewModel> Items { get; } = [];
 
-    /// <summary>False for the box of the items whose section is gone.</summary>
-    public bool IsReal => Id != Checklist.NoSection;
+    /// <summary>False for the boxes of the items whose section is gone or has not arrived.</summary>
+    public bool IsReal => Id != Checklist.NoSection && !IsNotArrived;
+
+    /// <summary>True for the box of the items whose section has not arrived.</summary>
+    public bool IsNotArrived => Id == Checklist.SectionNotArrived;
+
+    /// <summary>What the box of the items whose section has not arrived says about them.</summary>
+    public string NotArrivedText => Items.Count == 1
+        ? "The section of this item has not arrived on this computer yet. The item goes to it by itself once it does, and cannot be changed until then."
+        : "The section of these items has not arrived on this computer yet. They go to it by themselves once it does, and cannot be changed until then.";
 
     /// <summary>The other sections, each a place the items can move to.</summary>
     public ObservableCollection<MoveTargetViewModel> Targets { get; } = [];
@@ -142,7 +152,7 @@ public sealed class SectionViewModel : ObservableObject
             var count = string.Create(CultureInfo.CurrentCulture, $"{_keptCount} {(one ? "item" : "items")}");
             if (!IsReal)
             {
-                var lost = $"{count} lost {(one ? "its" : "their")} section, because it was deleted on another computer.{notToday}";
+                var lost = $"{count} lost {(one ? "its" : "their")} section, because it was deleted.{notToday}";
                 return NeedsNewSection
                     ? $"{lost} There is no section left, so name a new one for {(one ? "it" : "them")}."
                     : $"{lost} Choose the section {(one ? "it moves" : "they move")} to.";
@@ -200,7 +210,7 @@ public sealed class SectionViewModel : ObservableObject
         IsAskingDelete = true;
     }
 
-    public void KeepSection() => IsAskingDelete = !IsReal;
+    public void KeepSection() => IsAskingDelete = false;
 
     /// <summary>Deletes the section when it keeps no items. One that keeps items stays, and the question goes on to ask where they go.</summary>
     public void Delete() => _list.DeleteSection(this, moveItemsTo: null);
@@ -224,7 +234,7 @@ public sealed class SectionViewModel : ObservableObject
         IsCollapsed = isCollapsed;
         CanMoveUp = !isFirst;
         CanMoveDown = !isLast;
-        Rows.Reconcile(Items, section.Items, (row, item) => row.Kind == item.Kind && row.Id == item.Id, item => new ItemViewModel(_list, item), (row, item) => row.Update(item));
+        Rows.Reconcile(Items, section.Items, (row, item) => row.Kind == item.Kind && row.Id == item.Id, item => new ItemViewModel(_list, item, canChange: !IsNotArrived), (row, item) => row.Update(item));
         _doneCount = section.DoneCount;
         Changed(nameof(CountText));
         Changed(nameof(ToggleName));
@@ -245,6 +255,7 @@ public sealed class SectionViewModel : ObservableObject
         Changed(nameof(OffersTargets));
         Changed(nameof(HasAnswerButtons));
         Changed(nameof(DeleteQuestion));
+        Changed(nameof(NotArrivedText));
     }
 }
 

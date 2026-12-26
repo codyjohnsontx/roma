@@ -96,10 +96,16 @@ internal sealed class Computer : IDisposable
     /// <summary>Signs in as a person with a Google account and waits for the first sync.</summary>
     public async Task SignIn(string email = TestServer.Owner, string subject = "1001")
     {
+        await SignInOnly(email, subject);
+        await Syncs();
+    }
+
+    /// <summary>Signs in as a person with a Google account. The first sync has only begun, and may fail.</summary>
+    public async Task SignInOnly(string email = TestServer.Owner, string subject = "1001")
+    {
         _google.Person = FakeGoogle.Someone(email, subject);
         await Account.SignIn();
         Assert.True(Account.IsSignedIn, Account.Message);
-        await Syncs();
     }
 
     /// <summary>Notices that the server has ended the sign-in, and signs in again.</summary>

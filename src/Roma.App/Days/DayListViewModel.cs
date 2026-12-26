@@ -553,8 +553,8 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
             ? ""
             : string.Create(CultureInfo.CurrentCulture, $"{list.DoneCount} of {list.TotalCount} done");
         Rows.Reconcile(Sections, list.Sections, (row, section) => row.Id == section.Id, section => new SectionViewModel(this, section.Id), (_, _) => { });
-        // The box of the items without a section is no section: it is not counted in the order, and nothing moves into it.
-        var real = list.Sections.Where(s => s.Id != Checklist.NoSection).ToList();
+        // The boxes of the items whose section is not there are no sections: they are not counted in the order, and nothing moves into them.
+        var real = list.Sections.Where(s => s.Id != Checklist.NoSection && s.Id != Checklist.SectionNotArrived).ToList();
         for (var i = 0; i < Sections.Count; i++)
         {
             var id = Sections[i].Id;
@@ -571,9 +571,10 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
         {
             // A timer that was started on an earlier day can finish its item and so take it off today's list.
             // An item that another computer took off leaves the picker open, to say so.
-            var isListed = Sections.SelectMany(s => s.Items).Any(i => i.Kind == picker.ItemKind && i.Id == picker.ItemId);
-            picker.IsGone = !isListed && (isPulled || picker.IsGone);
-            if (!isListed && !picker.IsGone)
+            var row = Sections.SelectMany(s => s.Items).FirstOrDefault(i => i.Kind == picker.ItemKind && i.Id == picker.ItemId);
+            picker.IsGone = row is null && (isPulled || picker.IsGone);
+            picker.IsWaiting = row is { CanChange: false };
+            if (row is null && !picker.IsGone)
             {
                 Picker = null;
             }
@@ -632,7 +633,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
             var warning = elsewhere is { IsPaused: false }
                 ? "A timer is running on another of your computers. If it is still going when Roma next syncs, a timer you start here is stopped and its focus time is logged."
                 : null;
-            picker.StopsText = picker.IsGone || (stops ?? warning) is null
+            picker.StopsText = picker.IsGone || picker.IsWaiting || (stops ?? warning) is null
                 ? null
                 : string.Join(" ", new[] { stops, warning }.OfType<string>());
         }

@@ -8,12 +8,13 @@ namespace Roma.Core.Days;
 /// the day starts (<see cref="DayClock.DayStartsAt"/>) shows fresh routine items and carries
 /// unfinished one-off items over.
 /// Only today can be changed by hand; past and future days are read-only. Sections are shared by every day.
-/// An item whose section is gone, which only sync can bring about, is still on its days: see <see cref="NoSection"/>.
+/// An item whose section is not there, which only sync can bring about, is still on its days: see <see cref="NoSection"/>
+/// and <see cref="SectionNotArrived"/>.
 /// </summary>
 public sealed partial class Checklist
 {
     /// <summary>
-    /// The id a day's list gives to the place of the items whose section is deleted or has not arrived. Two computers
+    /// The id a day's list gives to the place of the items whose section is deleted. Two computers
     /// can make such items when one deletes a section while the other, offline, still puts items into it.
     /// It is no section: nothing can be added there, and <see cref="DeleteSection"/> moves its items into a real one.
     /// </summary>
@@ -22,7 +23,18 @@ public sealed partial class Checklist
     /// <summary>The name a day's list shows over those items.</summary>
     public const string NoSectionName = "No section";
 
+    /// <summary>
+    /// The id a day's list gives to the place of the items whose section is not stored here, deleted or not. A sync that
+    /// was cut off between two pages can leave such items. Their section may well exist, so they cannot be moved:
+    /// they are in it as soon as it arrives.
+    /// </summary>
+    public static readonly Guid SectionNotArrived = Guid.AllBitsSet;
+
+    /// <summary>The name a day's list shows over those items.</summary>
+    public const string SectionNotArrivedName = "Section not arrived yet";
+
     private readonly List<Section> _sections;
+    private readonly HashSet<Guid> _deletedSections;
     private readonly List<RoutineItem> _routineItems;
     private readonly Dictionary<Guid, RoutineCheck> _routineChecks;
     private readonly List<OneOffItem> _oneOffItems;
@@ -38,10 +50,12 @@ public sealed partial class Checklist
         IEnumerable<RoutineItem> routineItems,
         IEnumerable<RoutineCheck> routineChecks,
         IEnumerable<OneOffItem> oneOffItems,
-        IEnumerable<TimeEntry>? timeEntries = null)
+        IEnumerable<TimeEntry>? timeEntries = null,
+        IEnumerable<Guid>? deletedSections = null)
     {
         Clock = new DayClock(time);
         _sections = [.. sections];
+        _deletedSections = [.. deletedSections ?? []];
         _routineItems = [.. routineItems];
         _routineChecks = routineChecks.ToDictionary(c => c.Id);
         _oneOffItems = [.. oneOffItems];
@@ -71,6 +85,11 @@ public sealed partial class Checklist
         var sections = OrderedSections()
             .Select(section => new DaySection(section.Id, section.Name, ItemsOn(day, section.Id, withStreaks)))
             .ToList();
+        if (ItemsOn(day, SectionNotArrived, withStreaks) is { Count: > 0 } waiting)
+        {
+            sections.Insert(0, new DaySection(SectionNotArrived, SectionNotArrivedName, waiting));
+        }
+
         // First, because these items wait for the person to say where they belong.
         if (ItemsOn(day, NoSection, withStreaks) is { Count: > 0 } withoutSection)
         {
@@ -135,6 +154,7 @@ public sealed partial class Checklist
         if (index >= 0)
         {
             _sections.RemoveAt(index);
+            _deletedSections.Add(sectionId);
         }
     }
 
@@ -347,9 +367,14 @@ public sealed partial class Checklist
 
     private int NextSectionSortOrder() => _sections.Count == 0 ? 0 : _sections.Max(s => s.SortOrder) + 1;
 
-    /// <summary>Whether an item with this section id is kept in the section, or for <see cref="NoSection"/> in no section that is there.</summary>
+    /// <summary>
+    /// Whether an item with this section id is kept in the section, or for <see cref="NoSection"/> in a deleted one,
+    /// or for <see cref="SectionNotArrived"/> in one that is not stored here.
+    /// </summary>
     private bool IsIn(Guid itemSectionId, Guid sectionId) =>
-        sectionId == NoSection ? _sections.All(s => s.Id != itemSectionId) : itemSectionId == sectionId;
+        sectionId == NoSection || sectionId == SectionNotArrived
+            ? _deletedSections.Contains(itemSectionId) == (sectionId == NoSection) && _sections.All(s => s.Id != itemSectionId)
+            : itemSectionId == sectionId;
 
     private void MoveItems(Guid from, Guid to)
     {

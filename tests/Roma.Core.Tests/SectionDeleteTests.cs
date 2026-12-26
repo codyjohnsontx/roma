@@ -193,7 +193,7 @@ public class SectionDeleteTests
         var gone = Guid.NewGuid();
         var milk = new OneOffItem { Id = Guid.NewGuid(), SectionId = gone, Title = "Buy milk", SortOrder = 4, Day = Dec22 };
         var walk = new RoutineItem { Id = Guid.NewGuid(), SectionId = Guid.NewGuid(), Title = "Walk", SortOrder = 1, StartsOn = Dec22 };
-        var list = new Checklist(_clock, [_work], [walk], [], [milk]);
+        var list = new Checklist(_clock, [_work], [walk], [], [milk], deletedSections: [milk.SectionId, walk.SectionId]);
         list.AddOneOffItem(Dec22, _work.Id, "Write report");
 
         var today = list.GetToday();
@@ -229,7 +229,7 @@ public class SectionDeleteTests
     {
         var milk = new OneOffItem { Id = Guid.NewGuid(), SectionId = Guid.NewGuid(), Title = "Buy milk", SortOrder = 7, Day = Dec22 };
         var walk = new RoutineItem { Id = Guid.NewGuid(), SectionId = Guid.NewGuid(), Title = "Walk", SortOrder = 3, StartsOn = Dec22 };
-        var list = new Checklist(_clock, [_work, _home], [walk], [], [milk]);
+        var list = new Checklist(_clock, [_work, _home], [walk], [], [milk], deletedSections: [milk.SectionId, walk.SectionId]);
         list.AddOneOffItem(Dec22, _home.Id, "Water the plants");
 
         Assert.Throws<InvalidOperationException>(() => list.DeleteSection(Checklist.NoSection));
@@ -244,7 +244,7 @@ public class SectionDeleteTests
     public void With_no_section_left_the_items_without_one_go_into_a_new_one()
     {
         var milk = new OneOffItem { Id = Guid.NewGuid(), SectionId = Guid.NewGuid(), Title = "Buy milk", SortOrder = 0, Day = Dec22 };
-        var list = new Checklist(_clock, [], [], [], [milk]);
+        var list = new Checklist(_clock, [], [], [], [milk], deletedSections: [milk.SectionId]);
         Assert.Equal(["No section"], Names(list.GetToday()));
 
         var errands = list.ReplaceSection(Checklist.NoSection, "Errands");
@@ -252,6 +252,27 @@ public class SectionDeleteTests
         Assert.Equal(["Errands"], Names(list.GetToday()));
         Assert.Equal(["Buy milk"], Titles(list.GetToday(), "Errands"));
         Assert.Equal(errands.Id, Assert.Single(list.OneOffItems).SectionId);
+    }
+
+    [Fact]
+    public void An_item_whose_section_has_not_arrived_shows_apart_and_stays_when_the_others_move()
+    {
+        var milk = new OneOffItem { Id = Guid.NewGuid(), SectionId = Guid.NewGuid(), Title = "Buy milk", SortOrder = 7, Day = Dec22 };
+        var walk = new RoutineItem { Id = Guid.NewGuid(), SectionId = Guid.NewGuid(), Title = "Walk", SortOrder = 3, StartsOn = Dec22 };
+        var list = new Checklist(_clock, [_work], [walk], [], [milk], deletedSections: [milk.SectionId]);
+
+        Assert.Equal(["No section", "Section not arrived yet", "Work"], Names(list.GetToday()));
+        Assert.Equal(["Buy milk"], Titles(list.GetToday(), "No section"));
+        Assert.Equal(["Walk"], Titles(list.GetToday(), "Section not arrived yet"));
+        Assert.Equal(2, list.GetToday().TotalCount);
+        Assert.Throws<KeyNotFoundException>(() => list.DeleteSection(Checklist.SectionNotArrived, _work.Id));
+        Assert.Throws<KeyNotFoundException>(() => list.ReplaceSection(Checklist.SectionNotArrived, "Errands"));
+
+        list.DeleteSection(Checklist.NoSection, _work.Id);
+
+        Assert.Equal(["Section not arrived yet", "Work"], Names(list.GetToday()));
+        Assert.Equal(["Buy milk"], Titles(list.GetToday(), "Work"));
+        Assert.Equal(walk, Assert.Single(list.RoutineItems));
     }
 
     private TimeEntry Entry(ItemKind kind, Guid itemId, DateOnly day, int minutes)

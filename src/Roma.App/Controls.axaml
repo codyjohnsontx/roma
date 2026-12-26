@@ -96,6 +96,10 @@
     <Style Selector="^:disabled">
       <Setter Property="Opacity" Value="0.35" />
     </Style>
+    <!-- The title of an item that cannot be changed for now is still there to be read. -->
+    <Style Selector="^.text:disabled">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
   </ControlTheme>
 
   <!-- One of a few options, of which at most one is chosen: Countdown or Rounds, and the presets of the timer picker. -->

@@ -45,8 +45,9 @@ public sealed class DeletedSectionTests : SyncTest
         Assert.Equal([$"{Lost} 0/2", "Work 0/1", "Home 0/3"], mac.Screen.Sections);
         Assert.Equal(["[ ] Buy milk", "[ ] Walk | every day"], mac.Screen.Items(Lost));
         Assert.Equal("0 of 6 done", mac.Screen.Progress);
-        Assert.Equal(mac.Screen.SectionQuestions, windows.Screen.SectionQuestions);
-        Assert.Equal(["2 items lost their section, because it was deleted on another computer. Choose the section they move to."], mac.Screen.SectionQuestions);
+        // The computer that deleted the section and the one that added the items say the same.
+        Assert.Equal(["2 items lost their section, because it was deleted. Choose the section they move to."], mac.Screen.SectionQuestions);
+        Assert.Equal(["2 items lost their section, because it was deleted. Choose the section they move to."], windows.Screen.SectionQuestions);
 
         // They can be used as they are, and moving them on one computer moves them on the other.
         mac.Check("Buy milk");
@@ -139,7 +140,7 @@ public sealed class DeletedSectionTests : SyncTest
         Assert.Equal([$"{Lost} 0/3"], mac.Screen.Sections);
         Assert.Equal(["[ ] Write report", "[ ] Water the plants", "[ ] Stretch | every day"], mac.Screen.Items(Lost).Order(StringComparer.Ordinal).Reverse());
         Assert.Equal(mac.Screen.SectionQuestions, windows.Screen.SectionQuestions);
-        Assert.Equal(["3 items lost their section, because it was deleted on another computer. There is no section left, so name a new one for them."], windows.Screen.SectionQuestions);
+        Assert.Equal(["3 items lost their section, because it was deleted. There is no section left, so name a new one for them."], windows.Screen.SectionQuestions);
 
         windows.Screen.Type("Name of the new section for the items without a section", "Inbox");
         windows.Screen.Click("Move the items without a section to the new section");
@@ -226,6 +227,58 @@ public sealed class DeletedSectionTests : SyncTest
         await AllAgree(mac, windows);
         Assert.Empty(windows.Screen.SectionQuestions);
         Assert.Equal(["[ ] Write report", "[ ] Sort the drawer"], windows.Screen.Items("Work"));
+    }
+
+    [AvaloniaFact]
+    public async Task Items_that_arrive_before_their_section_only_show_until_it_arrives()
+    {
+        const string waiting = "Section not arrived yet";
+        var mac = NewComputer();
+        mac.Change(list =>
+        {
+            var work = list.AddSection("Work").Id;
+            list.AddSection("Home");
+            for (var i = 0; i < 510; i++)
+            {
+                list.AddOneOffItem(list.Today, work, $"Item {i}");
+            }
+        });
+        mac.Start();
+        await mac.SignIn();
+        // The rename is the last change, so the section comes on the second page, after 499 of its items.
+        mac.Rename("Work", "Office");
+        await mac.Syncs();
+
+        var windows = NewComputer();
+        var pulls = 0;
+        windows.Wire.Before = (path, _) => path == "/sync/pull" && Interlocked.Increment(ref pulls) > 1
+            ? throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused")
+            : Task.FromResult<HttpResponseMessage?>(null);
+        await windows.SignInOnly();
+        Assert.Equal(SyncStatus.Offline, await windows.TriesToSync());
+
+        Assert.Equal([$"{waiting} 0/499", "Home 0/0"], windows.Screen.Sections);
+        Assert.Empty(windows.Screen.SectionQuestions);
+        Assert.Contains(
+            "The section of these items has not arrived on this computer yet. They go to it by themselves once it does, and cannot be changed until then.",
+            windows.Screen.Texts);
+        Assert.False(windows.Screen.Has<Avalonia.Controls.Button>("Move the items without a section to Home"));
+        // Which of the items came on the first page does not matter.
+        var item = windows.Screen.Items(waiting)[0]["[ ] ".Length..];
+        Assert.False(windows.Screen.Has<Avalonia.Controls.Button>($"Delete {item}"));
+        Assert.False(windows.Screen.Button($"Timer for {item}").IsEffectivelyEnabled);
+        windows.Check(item);
+        Assert.Contains($"[ ] {item}", windows.Screen.Items(waiting));
+
+        windows.Wire.Before = null;
+        await windows.Syncs();
+
+        Assert.Equal(["Office 0/510", "Home 0/0"], windows.Screen.Sections);
+        Assert.Empty(windows.Wire.Pushes);
+        await mac.Syncs();
+        Assert.Equal(mac.Rows(), windows.Rows());
+        windows.Check(item);
+        Assert.Contains($"[x] {item}", windows.Screen.Items("Office"));
     }
 
     /// <summary>Two synced computers with Work (one item), Home (one item) and Errands (an item and one for every day).</summary>
