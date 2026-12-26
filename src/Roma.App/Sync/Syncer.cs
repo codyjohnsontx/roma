@@ -22,8 +22,17 @@ public sealed class Syncer : ObservableObject
     /// <summary>The wait after a change, so that a few changes in a row go together.</summary>
     public static readonly TimeSpan ChangeDelay = TimeSpan.FromSeconds(3);
 
-    /// <summary>The time between two syncs when nothing changes here.</summary>
+    /// <summary>
+    /// The wait after a sync that sent or fetched a change, which keeps two computers in use close together.
+    /// Also the longest wait while the server cannot be reached or syncs break off.
+    /// </summary>
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The wait after a sync that sent and fetched nothing, also when something is refused or out of date,
+    /// so that an idle computer lets the server's database sleep.
+    /// </summary>
+    public static readonly TimeSpan IdleInterval = TimeSpan.FromMinutes(30);
 
     /// <summary>How long an answer may take before the status says that the server is waking.</summary>
     public static readonly TimeSpan WakingAfter = TimeSpan.FromSeconds(3);
@@ -47,6 +56,8 @@ public sealed class Syncer : ObservableObject
     private Task? _running;
     private bool _runAgain;
     private bool _changedWhileRunning;
+    // A change was sent or fetched since the last sync that reached the server and did not break off.
+    private bool _hasMovedChange;
     private bool _isScreenBehind;
     // The account and server version that the screen shows, or will show once it is no longer behind.
     private (string AccountId, long Since)? _screenVersion;
@@ -403,6 +414,15 @@ public sealed class Syncer : ObservableObject
             SetTrouble(result is SyncStatus.Synced or SyncStatus.ServerTooOld ? null : result);
         }
 
+        var wait = _failures > 0
+            ? TimeSpan.FromTicks(Math.Min(Interval.Ticks, FirstRetry.Ticks << Math.Min(_failures - 1, 10)))
+            : _changedWhileRunning ? ChangeDelay
+            : _hasMovedChange ? Interval : IdleInterval;
+        if (_failures == 0)
+        {
+            _hasMovedChange = false;
+        }
+
         Status = result;
         CanTryAgain = result is not (SyncStatus.Synced or SyncStatus.OtherAccount);
         if (result is SyncStatus.NotAllowed or SyncStatus.OtherAccount)
@@ -411,9 +431,7 @@ public sealed class Syncer : ObservableObject
             return;
         }
 
-        SetDue(_failures > 0
-            ? TimeSpan.FromTicks(Math.Min(Interval.Ticks, FirstRetry.Ticks << Math.Min(_failures - 1, 10)))
-            : _changedWhileRunning && result == SyncStatus.Synced ? ChangeDelay : Interval);
+        SetDue(wait);
     }
 
     private async Task<SyncStatus> Sync(CancellationToken cancel)
@@ -467,6 +485,7 @@ public sealed class Syncer : ObservableObject
                     await _server.Push(token, batch.Request, cancel);
                     return true;
                 }, cancel);
+                _hasMovedChange = true;
                 await Task.Run(() => _store.MarkSent(accountId, batch.Rows), CancellationToken.None);
                 // Another open copy of Roma on this computer may have made some of these changes.
                 _isScreenBehind = true;
@@ -556,6 +575,7 @@ public sealed class Syncer : ObservableObject
 
                 var result = await Task.Run(() => _store.ApplyPull(accountId, list.Since, page), CancellationToken.None);
                 _isScreenBehind |= result == PullResult.Changed;
+                _hasMovedChange |= result == PullResult.Changed;
                 if (result == PullResult.Outdated)
                 {
                     if (++outdated == 5)

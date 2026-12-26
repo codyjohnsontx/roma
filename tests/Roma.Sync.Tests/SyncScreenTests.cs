@@ -142,9 +142,11 @@ public sealed class SyncScreenTests : SyncTest
     }
 
     [AvaloniaFact]
-    public async Task A_change_is_sent_after_three_seconds_and_everything_is_checked_every_five_minutes()
+    public async Task A_change_is_sent_after_three_seconds_and_the_next_check_comes_later_when_nothing_is_new()
     {
         var (mac, windows) = await TwoComputers();
+        // This one finds nothing new, so the Mac is idle.
+        await mac.Syncs();
         var pulls = Pulls(mac);
         mac.AddItem("Work", "Call the bank");
         mac.Pass(TimeSpan.FromSeconds(2));
@@ -156,16 +158,57 @@ public sealed class SyncScreenTests : SyncTest
         await windows.Syncs();
         Assert.Equal(2, windows.Screen.Items("Work").Count);
 
-        for (var i = 0; i < 9; i++)
-        {
-            mac.Pass(Syncer.Beat);
-        }
+        // It sent a change, then it finds nothing.
+        await NextSyncComesAfter(mac, 5);
+        await NextSyncComesAfter(mac, 30);
 
-        Assert.Equal(pulls + 1, Pulls(mac));
-        Assert.Equal("Synced 4 min ago", mac.Sync.StatusText);
-        mac.Pass(Syncer.Beat);
-        await mac.Until(() => mac.Sync.Status == SyncStatus.Synced && Pulls(mac) == pulls + 2);
-        Assert.Equal("Synced just now", mac.Sync.StatusText);
+        // It fetches a change of the other computer, then it finds nothing again.
+        windows.AddItem("Work", "Write report");
+        await windows.Syncs();
+        await NextSyncComesAfter(mac, 30);
+        Assert.Equal(3, mac.Screen.Items("Work").Count);
+        await NextSyncComesAfter(mac, 5);
+        await NextSyncComesAfter(mac, 30);
+    }
+
+    [AvaloniaFact]
+    public async Task A_refused_row_does_not_make_an_idle_computer_check_more_often()
+    {
+        var mac = await WithRefusedRow();
+        mac.AddItem("Work", "Call the bank");
+        Assert.Equal(SyncStatus.Problem, await mac.TriesToSync());
+
+        // It sent the good row, then only the refused one is left.
+        await NextSyncComesAfter(mac, 5, SyncStatus.Problem);
+        await NextSyncComesAfter(mac, 30, SyncStatus.Problem);
+        await NextSyncComesAfter(mac, 30, SyncStatus.Problem);
+    }
+
+    [AvaloniaFact]
+    public async Task A_change_made_during_a_sync_is_sent_after_three_seconds_also_with_a_refused_row()
+    {
+        var mac = await WithRefusedRow();
+        var pulls = Pulls(mac);
+        var answer = new TaskCompletionSource();
+        mac.Wire.Before = async (path, _) =>
+        {
+            if (path == "/sync/pull")
+            {
+                await answer.Task;
+            }
+
+            return null;
+        };
+        var syncing = mac.TriesToSync();
+        await mac.Until(() => Pulls(mac) == pulls + 1);
+        mac.AddItem("Work", "Call the bank");
+        answer.SetResult();
+        Assert.Equal(SyncStatus.Problem, await syncing);
+        Assert.Equal(0, await Count<OneOffItem>());
+
+        mac.Pass(TimeSpan.FromSeconds(3));
+        await mac.Until(() => mac.Sync.Status == SyncStatus.Problem && Pulls(mac) == pulls + 2);
+        Assert.Equal(1, await Count<OneOffItem>());
     }
 
     [AvaloniaFact]
@@ -178,7 +221,7 @@ public sealed class SyncScreenTests : SyncTest
         await windows.Until(() => windows.Screen.Items("Work").Count == 1);
         await windows.Until(() => windows.Sync.Status == SyncStatus.Synced);
 
-        // Asleep for less than the usual five minutes: the look that was due 30 seconds later comes two minutes late.
+        // Asleep for less than the usual wait: the look that was due 30 seconds later comes two minutes late.
         var pulls = Pulls(windows);
         windows.Pass(TimeSpan.FromMinutes(2));
         await windows.Until(() => windows.Sync.Status == SyncStatus.Synced && Pulls(windows) == pulls + 1);
@@ -275,6 +318,33 @@ public sealed class SyncScreenTests : SyncTest
         }
 
         public bool StopTimer(Guid id) => screen.StopTimer(id);
+    }
+
+    /// <summary>A computer whose only unsent row was refused by the server.</summary>
+    private async Task<Computer> WithRefusedRow()
+    {
+        var (mac, _) = await TwoComputers();
+        // The server cannot store this character.
+        mac.Change(list => list.AddOneOffItem(list.Today, list.Sections[0].Id, "Bad\0title"));
+        mac.Start();
+        await mac.Until(() => mac.Sync.Status == SyncStatus.Problem);
+        return mac;
+    }
+
+    /// <summary>Lets the time pass while the computer is awake, and checks that it syncs by itself after these minutes and not before.</summary>
+    private static async Task NextSyncComesAfter(Computer computer, int minutes, SyncStatus status = SyncStatus.Synced)
+    {
+        var pulls = Pulls(computer);
+        for (var time = Syncer.Beat; time < TimeSpan.FromMinutes(minutes); time += Syncer.Beat)
+        {
+            computer.Pass(Syncer.Beat);
+        }
+
+        Assert.Equal(pulls, Pulls(computer));
+        Assert.Equal(status == SyncStatus.Synced ? $"Synced {minutes - 1} min ago" : "Sync has a problem", computer.Sync.StatusText);
+        computer.Pass(Syncer.Beat);
+        await computer.Until(() => computer.Sync.Status == status && Pulls(computer) == pulls + 1);
+        Assert.Equal(status == SyncStatus.Synced ? "Synced just now" : "Sync has a problem", computer.Sync.StatusText);
     }
 
     private static int Pulls(Computer computer) => computer.Wire.Requests.Count(r => r.Path == "/sync/pull");
