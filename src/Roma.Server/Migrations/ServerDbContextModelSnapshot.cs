@@ -17,7 +17,7 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224100851_InitialCreate";
+    public override string LastMigrationId => "20261224112520_AddSignIn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,228 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text");
+
+                b.Property<string>("ApplicationType")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("ClientId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("ClientSecret")
+                    .HasColumnType("text");
+
+                b.Property<string>("ClientType")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("ConsentType")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("DisplayName")
+                    .HasColumnType("text");
+
+                b.Property<string>("DisplayNames")
+                    .HasColumnType("text");
+
+                b.Property<string>("JsonWebKeySet")
+                    .HasColumnType("text");
+
+                b.Property<string>("Permissions")
+                    .HasColumnType("text");
+
+                b.Property<string>("PostLogoutRedirectUris")
+                    .HasColumnType("text");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("text");
+
+                b.Property<string>("RedirectUris")
+                    .HasColumnType("text");
+
+                b.Property<string>("Requirements")
+                    .HasColumnType("text");
+
+                b.Property<string>("Settings")
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ClientId")
+                    .IsUnique();
+
+                b.ToTable("OpenIddictApplications");
+
+                b.HasData(
+                    new
+                    {
+                        Id = "roma-desktop",
+                        ApplicationType = "native",
+                        ClientId = "roma-desktop",
+                        ClientType = "public",
+                        ConcurrencyToken = "1",
+                        ConsentType = "implicit",
+                        DisplayName = "Roma",
+                        Permissions = "[\"ept:authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:refresh_token\",\"rst:code\",\"scp:email\"]",
+                        RedirectUris = "[\"http://127.0.0.1/\"]"
+                    });
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text");
+
+                b.Property<string>("ApplicationId")
+                    .HasColumnType("text");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<DateTime?>("CreationDate")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("text");
+
+                b.Property<string>("Scopes")
+                    .HasColumnType("text");
+
+                b.Property<string>("Status")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)");
+
+                b.Property<string>("Type")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ApplicationId", "Status", "Subject", "Type");
+
+                b.ToTable("OpenIddictAuthorizations");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreScope", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("Description")
+                    .HasColumnType("text");
+
+                b.Property<string>("Descriptions")
+                    .HasColumnType("text");
+
+                b.Property<string>("DisplayName")
+                    .HasColumnType("text");
+
+                b.Property<string>("DisplayNames")
+                    .HasColumnType("text");
+
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("text");
+
+                b.Property<string>("Resources")
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("OpenIddictScopes");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreToken", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text");
+
+                b.Property<string>("ApplicationId")
+                    .HasColumnType("text");
+
+                b.Property<string>("AuthorizationId")
+                    .HasColumnType("text");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<DateTime?>("CreationDate")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("ExpirationDate")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Payload")
+                    .HasColumnType("text");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RedemptionDate")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ReferenceId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Status")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)");
+
+                b.Property<string>("Type")
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AuthorizationId");
+
+                b.HasIndex("ReferenceId")
+                    .IsUnique();
+
+                b.HasIndex("ApplicationId", "Status", "Subject", "Type");
+
+                b.ToTable("OpenIddictTokens");
+            });
 
         modelBuilder.Entity("Roma.Core.Days.OneOffItem", b =>
             {
@@ -46,8 +268,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
                     .HasColumnType("jsonb");
 
                 b.Property<bool>("IsDeleted")
@@ -105,8 +327,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
                     .HasColumnType("jsonb");
 
                 b.Property<bool>("IsDeleted")
@@ -147,8 +369,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
                     .HasColumnType("jsonb");
 
                 b.Property<bool>("IsDeleted")
@@ -203,8 +425,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
                     .HasColumnType("jsonb");
 
                 b.Property<bool>("IsDeleted")
@@ -243,8 +465,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
                     .HasColumnType("jsonb");
 
                 b.Property<bool>("Finished")
@@ -286,8 +508,8 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
                     .HasColumnType("jsonb");
 
                 b.Property<bool>("IsDeleted")
@@ -343,6 +565,84 @@ partial class ServerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "Id");
 
                 b.ToTable("TimerRun");
+            });
+
+        modelBuilder.Entity("Roma.Server.AllowedUser", b =>
+            {
+                b.Property<string>("Email")
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("AddedAtUtc")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasDefaultValueSql("now()");
+
+                b.HasKey("Email");
+
+                b.ToTable("AllowedUser");
+            });
+
+        modelBuilder.Entity("Roma.Server.User", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasDefaultValueSql("now()");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("GoogleSubject")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("GoogleSubject")
+                    .IsUnique();
+
+                b.ToTable("User");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", b =>
+            {
+                b.HasOne("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", "Application")
+                    .WithMany("Authorizations")
+                    .HasForeignKey("ApplicationId");
+
+                b.Navigation("Application");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreToken", b =>
+            {
+                b.HasOne("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", "Application")
+                    .WithMany("Tokens")
+                    .HasForeignKey("ApplicationId");
+
+                b.HasOne("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", "Authorization")
+                    .WithMany("Tokens")
+                    .HasForeignKey("AuthorizationId");
+
+                b.Navigation("Application");
+
+                b.Navigation("Authorization");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>
+            {
+                b.Navigation("Authorizations");
+
+                b.Navigation("Tokens");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", b =>
+            {
+                b.Navigation("Tokens");
             });
 #pragma warning restore 612, 618
     }

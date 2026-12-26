@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +15,11 @@ public abstract class PostgresDatabase : IAsyncLifetime
     private const string Variable = "ROMA_TEST_POSTGRES";
 
     private WebApplicationFactory<Program>? _server;
+    private string _database = "";
+
+    protected FakeGoogle Google { get; } = new();
+
+    protected WebApplicationFactory<Program> Server => _server!;
 
     protected static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -33,8 +37,8 @@ public abstract class PostgresDatabase : IAsyncLifetime
             Database = $"roma_test_{Guid.NewGuid():N}",
             Pooling = false,
         };
-        _server = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(host => host.UseSetting("ConnectionStrings:Roma", database.ToString()));
+        _database = database.ToString();
+        _server = NewServer();
         await Use(context => context.Database.MigrateAsync(Cancel));
     }
 
@@ -48,10 +52,13 @@ public abstract class PostgresDatabase : IAsyncLifetime
         }
     }
 
+    /// <summary>Another server on the same database with the same settings, as after a restart.</summary>
+    protected WebApplicationFactory<Program> NewServer() => TestServer.Create(_database, Google);
+
     /// <summary>Runs with a new context made by the server itself, so nothing is read back from memory.</summary>
     protected async Task Use(Func<ServerDbContext, Task> action)
     {
-        await using var scope = _server!.Services.CreateAsyncScope();
+        await using var scope = Server.Services.CreateAsyncScope();
         await action(scope.ServiceProvider.GetRequiredService<ServerDbContext>());
     }
 }

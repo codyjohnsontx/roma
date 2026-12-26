@@ -1,11 +1,15 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using OpenIddict.EntityFrameworkCore.Models;
 using Roma.Core.Days;
 using Roma.Data;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Roma.Server;
 
 /// <summary>
-/// Every account's synced rows, in Postgres: the shared tables plus the account each row belongs to.
+/// The server's Postgres database: the accounts, OpenIddict's own tables, and every account's synced rows,
+/// which are the shared tables plus the account each row belongs to.
 /// Unlike the desktop's context, saving stamps nothing, because the device that made a change has already stamped it.
 /// Normal reads hide deleted rows and do not filter by account.
 /// </summary>
@@ -31,5 +35,49 @@ public sealed class ServerDbContext(DbContextOptions<ServerDbContext> options) :
         }
 
         modelBuilder.Entity<RoutineCheck>().HasIndex(UserId, nameof(RoutineCheck.RoutineItemId), nameof(RoutineCheck.Day)).IsUnique();
+
+        modelBuilder.Entity<User>(user =>
+        {
+            user.ToTable(nameof(User));
+            user.HasIndex(u => u.GoogleSubject).IsUnique();
+            user.Property(u => u.CreatedAtUtc).HasDefaultValueSql("now()");
+        });
+        modelBuilder.Entity<AllowedUser>(allowed =>
+        {
+            allowed.ToTable(nameof(AllowedUser));
+            allowed.HasKey(a => a.Email);
+            // People are added by hand in SQL, so an email is all a row needs.
+            allowed.Property(a => a.AddedAtUtc).HasDefaultValueSql("now()");
+        });
+
+        modelBuilder.UseOpenIddict();
+        modelBuilder.Entity<OpenIddictEntityFrameworkCoreApplication>().HasData(DesktopClient);
     }
+
+    /// <summary>
+    /// The only client that can sign in. The migrations insert it, so a change here needs a new migration.
+    /// It has no secret, because a desktop app cannot keep one.
+    /// </summary>
+    private static OpenIddictEntityFrameworkCoreApplication DesktopClient => new()
+    {
+        Id = "roma-desktop",
+        ConcurrencyToken = "1",
+        ClientId = "roma-desktop",
+        DisplayName = "Roma",
+        ClientType = ClientTypes.Public,
+        // OpenIddict lets a native client add any port to a loopback address, and nothing else about it may differ.
+        ApplicationType = ApplicationTypes.Native,
+        RedirectUris = JsonSerializer.Serialize(new[] { "http://127.0.0.1/" }),
+        ConsentType = ConsentTypes.Implicit,
+        Permissions = JsonSerializer.Serialize(new[]
+        {
+            Permissions.Endpoints.Authorization,
+            Permissions.Endpoints.Token,
+            Permissions.Endpoints.Revocation,
+            Permissions.GrantTypes.AuthorizationCode,
+            Permissions.GrantTypes.RefreshToken,
+            Permissions.ResponseTypes.Code,
+            Permissions.Scopes.Email,
+        }),
+    };
 }

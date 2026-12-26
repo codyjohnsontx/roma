@@ -14,7 +14,7 @@ Today the app is only an empty window titled "Roma" that creates its local datab
 - `src/Roma.App`: screens shared by every platform.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
-- `src/Roma.Server`: the sync server (ASP.NET Core), with the same tables on Postgres and their migrations.
+- `src/Roma.Server`: the sync server (ASP.NET Core): sign-in, and the same tables on Postgres with their migrations.
 - `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.
 - `tests/Roma.Storage.Tests`: storage tests on temporary database files.
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`).
@@ -53,14 +53,41 @@ dotnet ef migrations add <Name> --project src/Roma.Storage
 
 ## Server
 
-The server will sync the app's data between computers. So far it is a skeleton: it answers `GET /health` and nothing else, there is no sign-in or sync, and it is not deployed anywhere. The app does not use it yet.
+The server will sync the app's data between computers. So far it answers `GET /health` and signs people in. There is no sync yet, it is not deployed anywhere, and the app does not use it yet.
 
-```bash
-dotnet run --project src/Roma.Server --urls http://localhost:5080
-curl http://localhost:5080/health
+It reads its settings from environment variables. If one is missing or cannot be used, the server does not start, and the error names it.
+
+| Variable | Value |
+|---|---|
+| `ConnectionStrings__Roma` | The Postgres connection string. |
+| `Google__ClientId`, `Google__ClientSecret` | A Google OAuth client of the type "Web application". Its redirect address is the server's own address followed by `/signin-google`. |
+| `OwnerEmail` | The owner's Google email. It is put on the allow list each time the database is migrated. |
+| `SigningKey` | Signs tokens. Make one with `openssl genrsa 3072 \| openssl base64 -A`. |
+| `EncryptionKey` | Encrypts tokens. Make one with `openssl rand -base64 32`. |
+| `SignUpMode` | Optional. `AllowList` (the default) lets in only the emails in the `AllowedUser` table. `Open` lets in anyone with a Google account. |
+
+The two keys live in the environment so that they stay the same when the host restarts the server with an empty disk. Changing either one signs everybody out.
+
+`GET /health` replies `{"status":"ok"}`, which means only that the server process is running. It does not check the database and answers while the database is down. The server does not create or migrate the database when it starts.
+
+### Sign-in
+
+The server uses [OpenIddict](https://documentation.openiddict.com/) and is the only part of Roma that talks to Google. The app will sign in like this:
+
+1. It listens on `http://127.0.0.1:<any free port>/` and opens the browser at `/connect/authorize` with the client id `roma-desktop`, the scopes `openid email offline_access` and an S256 PKCE challenge. No other redirect address is accepted, and there is no client secret.
+2. The person picks a Google account. Google must have verified its email. Someone who is not allowed in sees "Roma is not open for sign-up yet", and no account is made.
+3. The browser returns to the app with a code, which works once, for 5 minutes. The app exchanges it at `/connect/token` for an access token (1 hour), a refresh token (14 days) and an identity token that holds the email.
+4. Each refresh gives a new refresh token and ends the old one. Using an old one again ends that whole sign-in. `/connect/revoke` ends a refresh token at sign-out.
+
+The allow list is checked at each sign-in and at each refresh, so someone taken off it can use the server for at most another hour. To add a person, run this on the database:
+
+```sql
+INSERT INTO "AllowedUser" ("Email") VALUES ('friend@example.com');
 ```
 
-The reply is `{"status":"ok"}`, which means only that the server process is running. It does not check the database, and the server starts without one. The connection string goes in the environment variable `ConnectionStrings__Roma`. The server does not create or migrate the database when it starts.
+Sign-in works only over HTTPS. Behind a host that handles HTTPS itself, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so that the server knows the original address was HTTPS.
+
+### Tests and image
 
 The database tests need a Postgres server. Each test makes its own database there and drops it afterwards, so the user must be allowed to create databases. Without `ROMA_TEST_POSTGRES` those tests are skipped, except in CI, where they fail.
 
@@ -70,11 +97,14 @@ ROMA_TEST_POSTGRES="Host=localhost;Username=postgres;Password=postgres" dotnet t
 docker stop roma-postgres
 ```
 
-To build the container image and run it as CI does:
+In the sign-in tests the server runs unchanged and only Google's replies are fake. The fake is part of the test project, and no setting of the server can turn it on.
+
+To build the container image and run it with the variables above in a file named `server.env`, one `NAME=value` on each line:
 
 ```bash
 docker build -t roma-server .
-docker run --rm --publish 127.0.0.1:8080:8080 roma-server
+docker run --rm --publish 127.0.0.1:8080:8080 --env-file server.env roma-server
+curl http://127.0.0.1:8080/health
 ```
 
 The image listens on port 8080, runs as a user without root rights and holds no passwords or keys. The [Server workflow](.github/workflows/server.yml) builds it and runs the tests for every pull request and every push to `main`.
