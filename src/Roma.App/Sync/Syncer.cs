@@ -427,6 +427,7 @@ public sealed class Syncer : ObservableObject
         _list = list;
         if (!isMine)
         {
+            ShowPulled();
             return SyncStatus.OtherAccount;
         }
 

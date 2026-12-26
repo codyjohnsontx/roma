@@ -16,11 +16,16 @@
                  HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.HelpText="Time left" />
       <TextBlock Grid.Row="1" Name="TimerPhase" Classes="muted" Text="{Binding PhaseText}" TextWrapping="Wrap" VerticalAlignment="Center"
                  AutomationProperties.LiveSetting="Polite" />
-      <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{DynamicResource RomaGap}">
+      <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{DynamicResource RomaGap}" IsVisible="{Binding !IsElsewhere}">
         <Button Name="PauseTimer" Click="OnPauseOrResume" Content="{Binding PauseText}"
                 MinWidth="{DynamicResource RomaPauseButtonWidth}" AutomationProperties.Name="{Binding PauseName}" />
         <Button Name="StopTimer" Click="OnStop" Content="Stop" AutomationProperties.Name="Stop the timer" />
       </StackPanel>
+      <!-- In the place of the buttons: another computer runs this timer, and only that one can pause or stop it. -->
+      <Border Grid.Row="1" Grid.Column="1" Classes="tag setup" IsVisible="{Binding IsElsewhere}"
+              ToolTip.Tip="This timer runs on another of your computers. It can be paused and stopped only there.">
+        <TextBlock Name="TimerElsewhere" Text="On another computer" />
+      </Border>
     </Grid>
   </Border>
 </UserControl>

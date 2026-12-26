@@ -1,4 +1,5 @@
 using Roma.App.Days;
+using Roma.Core.Days;
 using Roma.Core.Timers;
 
 namespace Roma.App.Timers;
@@ -6,6 +7,7 @@ namespace Roma.App.Timers;
 /// <summary>
 /// The timer bar at the bottom of the window. It shows what the day list gives it from the timer engine
 /// and sends Pause, Resume and Stop back; it keeps no time of its own.
+/// A timer that another computer runs is shown in the same place, with words that say so and without the buttons.
 /// </summary>
 public sealed class TimerBarViewModel : ObservableObject
 {
@@ -15,6 +17,7 @@ public sealed class TimerBarViewModel : ObservableObject
     private string _phaseText = "";
     private string _timeText = "";
     private bool _isPaused;
+    private bool _isElsewhere;
 
     internal TimerBarViewModel(DayListViewModel list)
     {
@@ -60,6 +63,16 @@ public sealed class TimerBarViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// The timer runs on another of the person's computers. It is only shown here, so the bar has no buttons:
+    /// it can be paused and stopped only there.
+    /// </summary>
+    public bool IsElsewhere
+    {
+        get => _isElsewhere;
+        private set => Set(ref _isElsewhere, value);
+    }
+
     public string PauseText => IsPaused ? "Resume" : "Pause";
     public string PauseName => IsPaused ? "Resume the timer" : "Pause the timer";
 
@@ -68,13 +81,14 @@ public sealed class TimerBarViewModel : ObservableObject
     /// <summary>Stops the timer. Its focus time so far is logged and its item stays unchecked.</summary>
     public void Stop() => _list.StopTimer();
 
-    internal void Show(string title, TimerRun run, TimerPhase phase, TimeSpan left)
+    /// <param name="isElsewhere">Another computer runs the timer, so it is only shown.</param>
+    internal void Show(string title, TimerSetup setup, TimerPhase phase, TimeSpan left, bool isPaused, bool isElsewhere = false)
     {
-        var paused = run.State == TimerRunState.Paused;
         Title = title;
-        PhaseText = TimerText.Phase(run.Setup, phase, paused);
+        PhaseText = TimerText.Phase(setup, phase, isPaused);
         TimeText = TimerText.TimeLeft(left);
-        IsPaused = paused;
+        IsPaused = isPaused;
+        IsElsewhere = isElsewhere;
         IsVisible = true;
     }
 

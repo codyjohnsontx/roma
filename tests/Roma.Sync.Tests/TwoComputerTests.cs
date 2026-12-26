@@ -95,7 +95,7 @@ public sealed class TwoComputerTests : SyncTest
         await windows.Syncs();
 
         Assert.Equal(mac.Timers(), windows.Timers());
-        Assert.Null(windows.Screen.TimerBar);
+        Assert.EndsWith("On another computer", windows.Screen.TimerBar);
 
         // Its end passes on Windows, also over a restart. Only the Mac may finish it.
         windows.Pass(TimeSpan.FromMinutes(30));
@@ -133,7 +133,8 @@ public sealed class TwoComputerTests : SyncTest
         await windows.Syncs();
 
         // Its own timer is stopped as usual, with its time logged, and the person is told why.
-        Assert.Null(windows.Screen.TimerBar);
+        // The bar shows the timer that goes on, two minutes into its 25 by this computer's clock.
+        Assert.Equal("Write report | Countdown | 23:00 | On another computer", windows.Screen.TimerBar);
         Assert.Contains("already running on another", windows.Sync.Notice);
         Assert.Contains(windows.Sync.Notice, windows.Screen.Texts);
         windows.Screen.Click("Close the sync message");

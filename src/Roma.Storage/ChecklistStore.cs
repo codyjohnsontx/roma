@@ -4,6 +4,9 @@ using Roma.Core.Timers;
 
 namespace Roma.Storage;
 
+/// <summary>The unfinished timers of other computers, with the account the list belonged to when they were read, or null when it had none.</summary>
+public sealed record OtherTimers(string? AccountId, IReadOnlyList<TimerRun> Runs);
+
 /// <summary>
 /// The checklist as the local database holds it. The rules stay in <see cref="Checklist"/>:
 /// change it there, then call <see cref="Save()"/>, which writes the fields changed here since the last load or save.
@@ -50,6 +53,29 @@ public sealed class ChecklistStore
                 .Where(r => r.DeviceId == deviceId && (r.State == TimerRunState.Running || r.State == TimerRunState.Paused))
                 .OrderByDescending(r => r.StartedAtUtc)
                 .FirstOrDefault();
+        }
+        catch (Exception e) when (e is not RomaDatabaseException)
+        {
+            throw new RomaDatabaseException(_database.FilePath, e.Message, e);
+        }
+    }
+
+    /// <summary>
+    /// The timers that other computers were running or had paused when they were last synced. They are only for
+    /// showing with <see cref="TimerReading"/>: this computer never runs or saves another one's timer.
+    /// </summary>
+    /// <exception cref="RomaDatabaseException">The stored timers cannot be read.</exception>
+    public OtherTimers LoadOtherTimers()
+    {
+        try
+        {
+            using var context = _database.CreateContext();
+            var deviceId = DeviceId;
+            var accountId = context.Set<SyncAccountRow>().Select(a => a.AccountId).SingleOrDefault();
+            var runs = context.TimerRuns.AsNoTracking()
+                .Where(r => r.DeviceId != deviceId && (r.State == TimerRunState.Running || r.State == TimerRunState.Paused))
+                .ToList();
+            return new OtherTimers(accountId, runs);
         }
         catch (Exception e) when (e is not RomaDatabaseException)
         {

@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Roma.Core.Days;
+using Roma.Core.Sync;
 using Roma.Core.Timers;
 using Xunit;
 
@@ -134,6 +135,86 @@ public class TimerStoreTests : TempDatabase
         var error = Assert.Throws<RomaDatabaseException>(() => store.LoadTimer());
 
         Assert.Contains(DbPath, error.Message);
+    }
+
+    [Fact]
+    public void The_timers_of_other_computers_are_found_apart_from_this_ones()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        var none = store.LoadOtherTimers();
+        Assert.Null(none.AccountId);
+        Assert.Empty(none.Runs);
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+        var running = Elsewhere(TimerRunState.Running);
+        var paused = Elsewhere(TimerRunState.Paused);
+        store.Sync.Claim("1", null);
+
+        store.Sync.ApplyPull("1", 0, new([.. new[] { running, paused, Elsewhere(TimerRunState.Stopped), Elsewhere(TimerRunState.Finished) }.Select(Pulled)], 4, HasMore: false));
+
+        Assert.Equal("1", store.LoadOtherTimers().AccountId);
+        Assert.Equal([running, paused], store.LoadOtherTimers().Runs.OrderBy(r => r.State));
+        // This computer still goes on with its own timer only.
+        Assert.Equal(store.DeviceId, store.LoadTimer()!.DeviceId);
+        Assert.Equal(guitar, store.LoadTimer()!.ItemId);
+    }
+
+    [Fact]
+    public void Another_account_gets_the_list_without_the_unfinished_timers_of_other_computers()
+    {
+        var (store, engine, guitar) = StoreWithItem();
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        store.Save(engine.Stop());
+        store.Save(engine.Start(ItemKind.Routine, guitar, TimerSetup.Countdown(15)));
+        var own = store.LoadTimer();
+        var stopped = Elsewhere(TimerRunState.Stopped);
+        store.Sync.Claim("1", null);
+        store.Sync.ApplyPull("1", 0, new([.. new[] { Elsewhere(TimerRunState.Running), Elsewhere(TimerRunState.Paused), stopped }.Select(Pulled)], 3, HasMore: false));
+
+        store.Sync.HandOver("1", null);
+        Assert.Equal(2, store.LoadOtherTimers().Runs.Count);
+
+        store.Sync.HandOver("2", null);
+        Assert.Equal("2", store.LoadOtherTimers().AccountId);
+        Assert.Empty(store.LoadOtherTimers().Runs);
+        Assert.Equal(own, store.LoadTimer());
+        using var context = Open().CreateContext();
+        Assert.Equal(stopped.Id, Assert.Single(context.TimerRuns.AsEnumerable(), r => r.DeviceId != store.DeviceId).Id);
+        Assert.Equal(300, Assert.Single(context.TimeEntries.AsEnumerable()).Seconds);
+    }
+
+    [Fact]
+    public void Other_computers_timers_that_cannot_be_read_say_which_file()
+    {
+        var (store, _, _) = StoreWithItem();
+        Sql("ALTER TABLE TimerRun RENAME TO Lost");
+
+        var error = Assert.Throws<RomaDatabaseException>(() => store.LoadOtherTimers());
+
+        Assert.Contains(DbPath, error.Message);
+    }
+
+    private TimerRun Elsewhere(TimerRunState state) => new()
+    {
+        Id = Guid.NewGuid(),
+        // Its item is not on this computer.
+        ItemId = Guid.NewGuid(),
+        ItemKind = ItemKind.OneOff,
+        DeviceId = Guid.NewGuid(),
+        Setup = TimerSetup.FocusRounds(25, 5),
+        StartedAtUtc = UtcNow,
+        PhaseIndex = 0,
+        PhaseEndsAtUtc = UtcNow.AddMinutes(25),
+        PausedAtUtc = state == TimerRunState.Paused ? UtcNow.AddMinutes(5) : null,
+        State = state,
+    };
+
+    private RowMessage Pulled(TimerRun run, int index)
+    {
+        var fields = SyncTable.All[nameof(TimerRun)].Fields.Keys
+            .Where(f => f != SyncTable.IsDeleted && (f != nameof(TimerRun.PausedAtUtc) || run.PausedAtUtc is not null))
+            .ToDictionary(f => f, _ => UtcNow);
+        return RowMessage.From(SyncRow.From(run, run.Id, false, fields, fields.ToDictionary(f => f.Key, _ => run.DeviceId))) with { ServerVersion = index + 1 };
     }
 
     private (ChecklistStore Store, TimerEngine Engine, Guid Guitar) StoreWithItem()

@@ -356,7 +356,8 @@ public sealed class RefusalTests : SyncTest
         await windows.Syncs();
 
         Assert.Contains("already running on another", windows.Sync.Notice);
-        Assert.Null(windows.Screen.TimerBar);
+        // The copy's timer is gone from the bar, which shows the Mac's, two minutes into its 25 by this computer's clock.
+        Assert.Equal("Write report | Countdown | 23:00 | On another computer", windows.Screen.TimerBar);
         Assert.Equal(120, Assert.Single(windows.TimeEntries()).Seconds);
         Assert.Equal([TimerRunState.Running, TimerRunState.Stopped], windows.Timers().Select(t => t.State).Order());
     }
