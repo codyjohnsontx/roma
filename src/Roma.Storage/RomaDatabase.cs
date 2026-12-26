@@ -58,6 +58,8 @@ public sealed class RomaDatabase
         }
     }
 
+    internal TimeProvider Time => _time;
+
     public RomaDbContext CreateContext() => new(_options, DeviceId, _time);
 
     private void Migrate()

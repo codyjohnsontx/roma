@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Roma.App.Days;
 using Roma.Storage;
 
 namespace Roma.App;
@@ -21,13 +22,19 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    /// <summary>Opens the database and makes the main window, which shows the reason when the database cannot be opened.</summary>
-    public static MainWindow OpenMainWindow(string databasePath)
+    /// <summary>
+    /// Opens the database and makes the main window with the day list.
+    /// The window shows the reason instead when the database cannot be opened.
+    /// </summary>
+    public static MainWindow OpenMainWindow(string databasePath) => OpenMainWindow(databasePath, TimeProvider.System);
+
+    public static MainWindow OpenMainWindow(string databasePath, TimeProvider time)
     {
         var window = new MainWindow();
         try
         {
-            RomaDatabase.Open(databasePath, TimeProvider.System);
+            var store = ChecklistStore.Load(RomaDatabase.Open(databasePath, time));
+            window.Content = new DayListView { DataContext = new DayListViewModel(store) };
         }
         catch (RomaDatabaseException e)
         {
