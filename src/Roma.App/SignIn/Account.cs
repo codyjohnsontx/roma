@@ -34,6 +34,8 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     // Longer than the other copy's refresh can take.
     private static readonly TimeSpan LockLimit = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan LockRetry = TimeSpan.FromMilliseconds(100);
+    // A sign-out waits this many times at most, so that it still feels immediate.
+    private const int SignOutLockTries = 5;
 
     // An access token this close to its end could run out on its way to the server.
     private static readonly TimeSpan ExpiryMargin = TimeSpan.FromMinutes(1);
@@ -47,6 +49,8 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     // The one in use: the system's, or one in memory once that has failed.
     private ITokenStore _store = store;
     private int _signOuts;
+    // From the start of a sign-out until the person counts as signed out or is told that they still are not.
+    private volatile bool _isSigningOut;
     private CancellationTokenSource? _signIn;
     private string? _accessToken;
     private DateTimeOffset _accessTokenEnd;
@@ -62,6 +66,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         get => _state;
         private set
         {
+            _isSigningOut = false;
             Set(ref _state, value);
             Changed(nameof(IsSignedOut));
             Changed(nameof(IsSigningIn));
@@ -201,6 +206,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             var code = await listener.WaitForCode(state, SignInLimit, time, cancel.Token);
             Progress = "Finishing the sign-in. The server can take a minute to wake up.";
             var tokens = await server.Exchange(code, verifier, listener.Address, cancel.Token);
+            var tokenEnd = time.GetUtcNow() + tokens.Lifetime;
             var signIn = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email, tokens.AccountId);
             await UseStore(() =>
             {
@@ -221,7 +227,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             }
             else
             {
-                Use(tokens, signIn);
+                Use(tokens, signIn, tokenEnd);
                 State = AccountState.SignedIn;
             }
         }
@@ -266,7 +272,8 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         var signOuts = _signOuts;
         try
         {
-            if (!IsSignedIn)
+            // A new token must not be saved behind a sign-out that is still telling the server.
+            if (!IsSignedIn || _isSigningOut)
             {
                 return null;
             }
@@ -326,13 +333,26 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         var isCleared = true;
         var isSystemStoreClean = true;
         var signOut = 0;
+        var isRead = true;
+        var otherCopies = await LockOutOtherCopies();
         try
         {
             // One step, so that a refresh which is ending cannot put a newer token in between.
             await UseStore(() =>
             {
+                using var held = otherCopies;
+                _isSigningOut = true;
                 signOut = ++_signOuts;
-                saved = Read(_store);
+                try
+                {
+                    saved = Read(_store);
+                }
+                catch (TokenStoreException)
+                {
+                    // It may still be possible to clear it.
+                    isRead = false;
+                }
+
                 _store.Clear();
                 if (_store != _systemStore)
                 {
@@ -375,6 +395,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             {
                 Message = "Roma could not remove the sign-in from this computer's password storage (keyring), so you are still signed in. Press Sign out to try once more.";
                 CanTryAgain = false;
+                _isSigningOut = false;
             }
         }
         else if (!IsSignedOut || Message is not null)
@@ -385,7 +406,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         {
             Message = MayBeLeft;
         }
-        else if ((saved is not null && !isRevoked) || (left is not null && !isLeftRevoked))
+        else if (!isRead || (saved is not null && !isRevoked) || (left is not null && !isLeftRevoked))
         {
             Message = "You are signed out on this computer. Roma could not tell the server, which ends this sign-in by itself within 14 days.";
         }
@@ -417,6 +438,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             {
                 if (!await UseStore(() => Replace(saved, null, signOuts)))
                 {
+                    await EndIfSignedOutElsewhere(signOuts);
                     return null;
                 }
             }
@@ -429,16 +451,60 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             return null;
         }
 
+        var tokenEnd = time.GetUtcNow() + tokens.Lifetime;
         var next = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email ?? saved.Email, tokens.AccountId ?? saved.AccountId);
         if (!await UseStore(() => Replace(saved, next, signOuts)))
         {
+            await EndIfSignedOutElsewhere(signOuts);
             // Signed out while the server was answering, so the new token must not outlive that.
             await TryRevoke(tokens.RefreshToken);
             return null;
         }
 
-        Use(tokens, next);
+        Use(tokens, next, tokenEnd);
         return tokens.AccessToken;
+    }
+
+    /// <summary>Signs out here too when another copy of Roma has signed out, which leaves the store empty.</summary>
+    private async Task EndIfSignedOutElsewhere(int signOuts)
+    {
+        try
+        {
+            if (await UseStore(() => _signOuts == signOuts && Read(_store) is null))
+            {
+                End(null);
+            }
+        }
+        catch (TokenStoreException)
+        {
+            // The next refresh looks again.
+        }
+    }
+
+    /// <summary>
+    /// Keeps a refresh in another copy of Roma from saving its new token over a sign-out. Null when the lock cannot be
+    /// had soon: a refresh that is still waiting for the server then finds the store empty and drops its token.
+    /// </summary>
+    private async Task<IDisposable?> LockOutOtherCopies()
+    {
+        try
+        {
+            for (var i = 0; i < SignOutLockTries; i++)
+            {
+                if (_systemStore.TryLock() is { } held)
+                {
+                    return held;
+                }
+
+                await Task.Delay(LockRetry);
+            }
+        }
+        catch (TokenStoreException)
+        {
+            // Signing out must also work without the lock.
+        }
+
+        return null;
     }
 
     private async Task<IDisposable> LockStore()
@@ -473,10 +539,11 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
     }
 
-    private void Use(Tokens tokens, SavedSignIn saved)
+    /// <param name="tokenEnd">Counted from the server's reply, because saving can wait for a keyring to be unlocked.</param>
+    private void Use(Tokens tokens, SavedSignIn saved, DateTimeOffset tokenEnd)
     {
         _accessToken = tokens.AccessToken;
-        _accessTokenEnd = time.GetUtcNow() + tokens.Lifetime;
+        _accessTokenEnd = tokenEnd;
         AccountId = saved.AccountId;
         Email = saved.Email;
         Message = null;

@@ -81,7 +81,7 @@ With an address set, the day list has an account button at the top right:
 3. The menu shows how sync stands. If the server cannot be reached, it says so and the person stays signed in. Only when the server refuses the sign-in does Roma ask for a new one.
 4. **Sign out** clears this computer and ends the sign-in on the server. Offline it still clears this computer. If the sign-in can be neither removed here nor ended on the server, the person stays signed in and the menu says so.
 
-The sign-in is kept in the Keychain on a Mac, in the file `sign-in.bin` encrypted with DPAPI on Windows, and in the system keyring (libsecret) on Linux. If that storage cannot be used, Roma keeps the sign-in in memory only, says so in the menu, and needs a new sign-in after each start. Signing in or out then still tries to clear what that storage held. It never writes a plain file. The empty file `sign-in.lock` beside the database keeps two copies of Roma from refreshing at once.
+The sign-in is kept in the Keychain on a Mac, in the file `sign-in.bin` encrypted with DPAPI on Windows, and in the system keyring (libsecret) on Linux. If that storage cannot be used, Roma keeps the sign-in in memory only, says so in the menu, and needs a new sign-in after each start. Signing in or out then still tries to clear what that storage held. It never writes a plain file. The empty file `sign-in.lock` beside the database keeps two copies of Roma from refreshing at once, and one from saving a refreshed sign-in while the other signs out.
 
 ## Sync between computers
 

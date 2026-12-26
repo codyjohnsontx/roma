@@ -371,6 +371,120 @@ public sealed class AccountTests
         Assert.False(second.HasNotice);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Signing_out_in_one_copy_during_a_refresh_in_another_signs_out_both(bool isRefreshAccepted)
+    {
+        var first = await SignedIn();
+        var refreshing = await HeldRefresh(first);
+        var second = NewAccount();
+        var starting = second.Start();
+        await Until(() => second.IsSignedIn);
+
+        await second.SignOut();
+        if (isRefreshAccepted)
+        {
+            _server.RestoreAfterRevoke();
+        }
+
+        _server.Hold!.SetResult();
+
+        Assert.Null(await refreshing);
+        await starting;
+        Assert.True(first.IsSignedOut);
+        Assert.False(first.HasNotice);
+        Assert.Null(_store.Text);
+        Assert.Null(_server.RefreshToken);
+    }
+
+    [Fact]
+    public async Task Signing_out_while_another_copy_saves_its_new_token_clears_that_one()
+    {
+        await SignedIn();
+        var store = new HookedStore(_store);
+        var refreshing = NewAccount(store);
+        await refreshing.Start();
+        var signingOut = NewAccount(store);
+        await signingOut.Start();
+        AccessTokenRunsOut();
+        Task? signOut = null;
+        store.BeforeWrite = () =>
+        {
+            store.BeforeWrite = null;
+            signOut = signingOut.SignOut();
+            Assert.True(SpinWait.SpinUntil(() => signOut.IsCompleted || store.IsLockRefused, TimeSpan.FromSeconds(20)));
+        };
+
+        await refreshing.GetAccessToken();
+        await signOut!;
+
+        Assert.True(signingOut.IsSignedOut);
+        Assert.Null(signingOut.Message);
+        Assert.Null(_store.Text);
+        Assert.Null(_server.RefreshToken);
+    }
+
+    [Fact]
+    public async Task Without_the_right_to_lock_the_store_the_app_starts_and_can_sign_out()
+    {
+        await SignedIn();
+        var account = NewAccount(new HookedStore(_store) { CannotLock = true });
+
+        await account.Start();
+
+        Assert.True(account.IsSignedIn);
+        Assert.Equal("Roma could not use this computer's password storage (keyring). Your list still works on this computer.", account.Message);
+        Assert.Equal(0, _server.Refreshes);
+        await account.SignOut();
+        Assert.True(account.IsSignedOut);
+        Assert.Null(_store.Text);
+        Assert.Null(_server.RefreshToken);
+    }
+
+    [Fact]
+    public async Task An_access_token_ages_while_the_keyring_waits_to_be_unlocked()
+    {
+        var store = new HookedStore(_store) { BeforeWrite = () => _clock.Advance(TimeSpan.FromMinutes(30)) };
+        var account = NewAccount(store);
+        await account.SignIn();
+        _clock.Advance(TimeSpan.FromMinutes(29.5));
+
+        Assert.NotNull(await account.GetAccessToken());
+        Assert.Equal(1, _server.Refreshes);
+
+        _clock.Advance(TimeSpan.FromMinutes(29.5));
+        await account.GetAccessToken();
+        Assert.Equal(2, _server.Refreshes);
+    }
+
+    private Account NewAccount(ITokenStore store) => new(new SignInServer(FakeServer.Address, _server), store, _clock, _server.Browser);
+
+    /// <summary>The fake keyring with more ways to get in the way.</summary>
+    private sealed class HookedStore(FakeTokenStore store) : ITokenStore
+    {
+        public Action? BeforeWrite { get; set; }
+        public bool CannotLock { get; init; }
+        public bool IsLockRefused { get; private set; }
+
+        public string? Read() => store.Read();
+
+        public void Write(string text)
+        {
+            BeforeWrite?.Invoke();
+            store.Write(text);
+        }
+
+        public void Clear() => store.Clear();
+
+        public IDisposable? TryLock()
+        {
+            var held = CannotLock ? throw new TokenStoreException() : store.TryLock();
+            IsLockRefused |= held is null;
+            return held;
+        }
+    }
+
     [Fact]
     public async Task A_refresh_that_waited_for_another_copy_leaves_a_sign_in_that_has_begun_since_alone()
     {
@@ -589,6 +703,51 @@ public sealed class AccountTests
         await account.SignOut();
         Assert.True(account.IsSignedOut);
         Assert.Null(_server.RefreshToken);
+    }
+
+    [Fact]
+    public async Task A_keyring_that_can_be_cleared_but_not_read_does_not_stop_a_sign_out()
+    {
+        var account = await SignedIn();
+        _store.CannotRead = true;
+
+        await account.SignOut();
+
+        Assert.True(account.IsSignedOut);
+        Assert.Null(_store.Text);
+        Assert.StartsWith("You are signed out on this computer. Roma could not tell the server", account.Message);
+    }
+
+    [Fact]
+    public async Task No_refresh_starts_while_a_sign_out_waits_for_the_server()
+    {
+        var account = await SignedIn();
+        AccessTokenRunsOut();
+        _store.CannotClear = true;
+        var (signingOut, answer) = await HeldSignOut(account);
+
+        Assert.Null(await account.GetAccessToken());
+
+        Assert.Equal(0, _server.Refreshes);
+        answer.SetResult();
+        await signingOut;
+        Assert.True(account.IsSignedOut);
+        Assert.Null(_server.RefreshToken);
+    }
+
+    [Fact]
+    public async Task After_a_sign_out_that_did_not_work_the_sign_in_can_be_refreshed_again()
+    {
+        var account = await SignedIn();
+        AccessTokenRunsOut();
+        _store.CannotClear = true;
+        _server.Offline.Add("*");
+        await account.SignOut();
+        Assert.True(account.IsSignedIn);
+
+        _server.Offline.Clear();
+
+        Assert.NotNull(await account.GetAccessToken());
     }
 
     /// <summary>A refresh whose answer the server holds back until <see cref="FakeServer.Hold"/> is released.</summary>
