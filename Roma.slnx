@@ -1,7 +1,9 @@
 <Solution>
-  <!-- Roma.Mac is left out: it builds only on macOS. Build it by path there. -->
+  <!-- Roma.Mac is left out: it builds only on macOS. Build it by path there.
+       The server has its own solution, Roma.Server.slnx, so desktop builds never build it. -->
   <Folder Name="/src/">
     <Project Path="src/Roma.Core/Roma.Core.csproj" />
+    <Project Path="src/Roma.Data/Roma.Data.csproj" />
     <Project Path="src/Roma.Storage/Roma.Storage.csproj" />
     <Project Path="src/Roma.App/Roma.App.csproj" />
     <Project Path="src/Roma.Desktop/Roma.Desktop.csproj" />

@@ -5,6 +5,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Roma.App.Days;
 using Roma.App.SignIn;
+using Roma.App.Sync;
 using Roma.Storage;
 
 namespace Roma.App;
@@ -37,9 +38,11 @@ public partial class App : Application
         {
             var store = ChecklistStore.Load(RomaDatabase.Open(databasePath, time));
             var account = makeAccount?.Invoke(window);
+            var sync = account is null ? null : new Syncer(account, store.Sync, time);
             window.Content = new MainView { DataContext = new DayListViewModel(store, account) };
             if (account is not null)
             {
+                window.Closed += (_, _) => sync!.Stop();
                 window.Opened += async (_, _) => await account.Start();
             }
         }

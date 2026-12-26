@@ -19,11 +19,14 @@ public partial class DayListView : UserControl
     private Window? _window;
     private DayListViewModel? _followed;
     private ItemViewModel? _pickerItem;
+    private FocusPlace? _focusBefore;
 
     public DayListView()
     {
         InitializeComponent();
         AccountNotice.Menu = AccountMenu;
+        SyncNotice.Menu = AccountMenu;
+        SyncNotice.SignOut = () => _followed?.Account?.SignOut() ?? Task.CompletedTask;
     }
 
     private DayListViewModel List => (DayListViewModel)DataContext!;
@@ -35,6 +38,8 @@ public partial class DayListView : UserControl
         if (_followed is not null)
         {
             _followed.PropertyChanged += OnListChanged;
+            _followed.ShowingPulled += OnShowingPulled;
+            _followed.ShownPulled += OnShownPulled;
             _followed.FollowClock();
         }
 
@@ -52,6 +57,8 @@ public partial class DayListView : UserControl
         {
             _followed.StopFollowingClock();
             _followed.PropertyChanged -= OnListChanged;
+            _followed.ShowingPulled -= OnShowingPulled;
+            _followed.ShownPulled -= OnShownPulled;
             _followed = null;
         }
 
@@ -82,11 +89,58 @@ public partial class DayListView : UserControl
         if (e.PropertyName == nameof(DayListViewModel.Picker) && List.Picker is null && _pickerItem is { } item)
         {
             _pickerItem = null;
-            FocusOn(item, "OpenTimer");
+            FocusItem(item.Kind, item.Id);
         }
         else if (e.PropertyName == nameof(DayListViewModel.History) && _followed?.History is null)
         {
             Dispatcher.UIThread.Post(() => PastDays.Focus(MainView.FocusMethod(this)));
+        }
+    }
+
+    // A row that moves gets new controls, so the one with the keyboard focus would lose it.
+    private void OnShowingPulled()
+    {
+        _focusBefore = null;
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control { Name: { } name, DataContext: { } row } control
+            && this.IsVisualAncestorOf(control))
+        {
+            var section = List.Sections.FirstOrDefault(s => ReferenceEquals(s, row) || s.Items.Contains(row));
+            _focusBefore = new(control, name, row, section, section?.Items.IndexOf((row as ItemViewModel)!) ?? -1,
+                control is TextBox box ? (box.SelectionStart, box.SelectionEnd) : null);
+        }
+    }
+
+    private void OnShownPulled()
+    {
+        if (_focusBefore is not { } before)
+        {
+            return;
+        }
+
+        _focusBefore = null;
+        UpdateLayout();
+        if (before.Control.IsFocused && this.IsVisualAncestorOf(before.Control))
+        {
+            return;
+        }
+
+        var method = MainView.FocusMethod(this);
+        if (FocusOn(before.Row, before.Name, method) is { } control)
+        {
+            if (control is TextBox box && before.Selection is var (start, end))
+            {
+                box.SelectionStart = start;
+                box.SelectionEnd = end;
+            }
+        }
+        else if (before.Section is { } section && List.Sections.Contains(section) && before.Index >= 0)
+        {
+            // The row is gone, so the focus goes where it goes when a row is deleted here.
+            FocusNeighbour(section, before.Index, method);
+        }
+        else
+        {
+            PastDays.Focus(method);
         }
     }
 
@@ -254,23 +308,31 @@ public partial class DayListView : UserControl
             return;
         }
 
+        FocusNeighbour(section, index, NavigationMethod.Directional);
+    }
+
+    private void FocusNeighbour(SectionViewModel section, int index, NavigationMethod method)
+    {
         if (section.Items.Count == 0)
         {
-            FocusOn(section, "NewItem");
+            FocusOn(section, "NewItem", method);
         }
         else
         {
-            FocusOn(section.Items[Math.Min(index, section.Items.Count - 1)], "Check");
+            FocusOn(section.Items[Math.Min(index, section.Items.Count - 1)], "Check", method);
         }
     }
 
     /// <summary>Focuses the named control of the row that shows <paramref name="row"/>.</summary>
-    private Control? FocusOn(object row, string name)
+    private Control? FocusOn(object row, string name, NavigationMethod method = NavigationMethod.Directional)
     {
         // Rows that were just added or moved get their controls in the layout pass.
         UpdateLayout();
         var control = this.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && ReferenceEquals(c.DataContext, row));
-        control?.Focus(NavigationMethod.Directional);
+        control?.Focus(method);
         return control;
     }
+
+    /// <summary>Where the keyboard focus was: a control of a row, and for an item its place in its section.</summary>
+    private sealed record FocusPlace(Control Control, string Name, object Row, SectionViewModel? Section, int Index, (int Start, int End)? Selection);
 }

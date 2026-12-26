@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The desktop app and the server together, in one process. It is in Roma.Server.slnx, because it needs Postgres. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Roma.Core.Tests\TestClock.cs" Link="Shared\TestClock.cs" />
+    <Compile Include="..\Roma.App.Tests\TestAppBuilder.cs" Link="Shared\TestAppBuilder.cs" />
+    <Compile Include="..\Roma.App.Tests\Screen.cs" Link="Shared\Screen.cs" />
+    <Compile Include="..\Roma.App.Tests\FakeTokenStore.cs" Link="Shared\FakeTokenStore.cs" />
+    <Compile Include="..\Roma.App.Tests\TempFolder.cs" Link="Shared\TempFolder.cs" />
+    <Compile Include="..\Roma.Server.Tests\TestServer.cs" Link="Shared\TestServer.cs" />
+    <Compile Include="..\Roma.Server.Tests\PostgresDatabase.cs" Link="Shared\PostgresDatabase.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Roma.App\Roma.App.csproj" />
+    <ProjectReference Include="..\..\src\Roma.Server\Roma.Server.csproj" />
+  </ItemGroup>
+</Project>

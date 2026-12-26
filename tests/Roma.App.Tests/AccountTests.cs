@@ -226,18 +226,22 @@ public sealed class AccountTests
     {
         var account = await SignedIn();
         AccessTokenRunsOut();
-        string? savedWhenFinished = null;
-        account.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(Account.IsChecking) && !account.IsChecking)
-            {
-                savedWhenFinished = _store.Text;
-            }
-        };
+        var answer = _server.Hold = new TaskCompletionSource();
+        var refreshing = account.GetAccessToken();
+        // The sign-in's token request, then the one that wakes the server, then the refresh itself.
+        await Until(() => _server.Requests.Count == 3);
+        using var keyring = _store.HoldRead = new ManualResetEventSlim();
+        answer.SetResult();
+        await Until(() => _server.Refreshes == 1);
 
-        await account.GetAccessToken();
+        // The server has answered, and the keyring is slow to take the new token.
+        await Task.WhenAny(refreshing, Task.Delay(100, TestContext.Current.CancellationToken));
+        var isGivenOut = refreshing.IsCompleted;
+        keyring.Set();
 
-        Assert.Contains(_server.RefreshToken!, savedWhenFinished);
+        Assert.False(isGivenOut);
+        Assert.NotNull(await refreshing);
+        Assert.Contains(_server.RefreshToken!, _store.Text);
         Assert.Equal(2, _store.Written.Count);
     }
 
@@ -490,7 +494,8 @@ public sealed class AccountTests
         AccessTokenRunsOut();
         var otherCopy = _store.TryLock()!;
         var refreshing = account.GetAccessToken();
-        Assert.True(account.IsChecking);
+        Assert.False(refreshing.IsCompleted);
+        Assert.Equal(["/connect/token"], _server.Requests);
 
         await account.SignOut();
         browser = _ => Task.FromResult(true);
@@ -511,7 +516,8 @@ public sealed class AccountTests
         AccessTokenRunsOut();
         var otherCopy = _store.TryLock()!;
         var refreshing = account.GetAccessToken();
-        Assert.True(account.IsChecking);
+        Assert.False(refreshing.IsCompleted);
+        Assert.Equal(["/connect/token"], _server.Requests);
 
         await account.SignOut();
         await account.SignIn();
@@ -592,7 +598,7 @@ public sealed class AccountTests
         var account = NewAccount(page => browser(page));
         await account.SignIn();
         var screen = new HeldThread();
-        var late = screen.Begin(account.SignOut);
+        var late = screen.Begin(account.SignOut, _store);
         await Until(() => screen.IsWaiting);
         await account.SignOut();
         browser = _ => Task.FromResult(true);
@@ -829,10 +835,7 @@ public sealed class AccountTests
         _store.CannotRead = true;
         var account = NewAccount();
         var screen = new HeldThread();
-        // Without the hold the read can end before the start waits for it, and then nothing is sent to the screen.
-        using var unlocked = _store.HoldRead = new ManualResetEventSlim();
-        var starting = screen.Begin(account.Start);
-        unlocked.Set();
+        var starting = screen.Begin(account.Start, _store);
 
         // The keyring has refused, and the start has not heard of it yet.
         await Until(() => screen.IsWaiting);
@@ -861,10 +864,7 @@ public sealed class AccountTests
         var browser = new TaskCompletionSource<bool>();
         var account = NewAccount(_ => browser.Task);
         var screen = new HeldThread();
-        // Without the hold the read can end before the start waits for it, and then nothing is sent to the screen.
-        using var unlocked = _store.HoldRead = new ManualResetEventSlim();
-        var starting = screen.Begin(account.Start);
-        unlocked.Set();
+        var starting = screen.Begin(account.Start, _store);
         await Until(() => screen.IsWaiting);
         var signingIn = account.SignIn();
         await Until(() =>
@@ -901,16 +901,20 @@ public sealed class AccountTests
 
         public override void Post(SendOrPostCallback d, object? state) => _waiting.Enqueue((d, state));
 
-        public Task Begin(Func<Task> work)
+        /// <summary>Begins the work. The store answers only after that, so the work always has to come back to this thread.</summary>
+        public Task Begin(Func<Task> work, FakeTokenStore store)
         {
             var before = Current;
             SetSynchronizationContext(this);
+            var hold = store.HoldRead = new ManualResetEventSlim();
             try
             {
                 return work();
             }
             finally
             {
+                store.HoldRead = null;
+                hold.Set();
                 SetSynchronizationContext(before);
             }
         }
@@ -1054,7 +1058,7 @@ public sealed class AccountTests
         _server.Answers["/connect/token"] = (HttpStatusCode.OK, $$"""{"access_token":"{{_server.Secrets[^1]}}","id_token":5}""");
         var error = await Assert.ThrowsAsync<SignInException>(() => new SignInServer(FakeServer.Address, _server).Refresh(_server.RefreshToken!));
         texts.Add(error.ToString());
-        texts.Add(new Tokens("access", TimeSpan.Zero, "refresh", null).ToString());
+        texts.Add(new Tokens("access", TimeSpan.Zero, "refresh", "1", null).ToString());
 
         Assert.DoesNotContain(texts, t => t is not null && _server.Secrets.Any(t.Contains));
         Assert.Equal("Tokens", texts[^1]);

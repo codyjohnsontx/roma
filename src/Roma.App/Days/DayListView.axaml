@@ -3,6 +3,7 @@
              xmlns:app="using:Roma.App"
              xmlns:days="using:Roma.App.Days"
              xmlns:signin="using:Roma.App.SignIn"
+             xmlns:sync="using:Roma.App.Sync"
              x:Class="Roma.App.Days.DayListView"
              x:DataType="days:DayListViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -25,6 +26,7 @@
       </Grid>
 
       <signin:AccountNotice Name="AccountNotice" DataContext="{Binding Account}" IsVisible="{Binding HasNotice, FallbackValue=False}" />
+      <sync:SyncNotice Name="SyncNotice" DataContext="{Binding Account.Sync}" IsVisible="{Binding HasNotice, FallbackValue=False}" />
 
       <ItemsControl Name="SectionList" ItemsSource="{Binding Sections}" IsVisible="{Binding !!Sections.Count}">
         <ItemsControl.ItemsPanel>

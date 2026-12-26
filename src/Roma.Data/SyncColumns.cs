@@ -1,4 +1,4 @@
-namespace Roma.Storage;
+namespace Roma.Data;
 
 /// <summary>
 /// The columns every synced row has besides its id and its own fields. They are EF Core shadow

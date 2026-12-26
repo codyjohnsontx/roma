@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Roma.App.Days;
+using Roma.App.Sync;
 
 namespace Roma.App.SignIn;
 
@@ -12,6 +13,13 @@ public enum AccountState
     SignedOut,
     SigningIn,
     SignedIn,
+}
+
+/// <summary>A token for one request, and the account it is for.</summary>
+public sealed record Access(string Token, string AccountId)
+{
+    // Without this a record prints every value, and tokens must never reach a log.
+    public override string ToString() => nameof(Access);
 }
 
 /// <summary>
@@ -32,6 +40,9 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     // An access token this close to its end could run out on its way to the server.
     private static readonly TimeSpan ExpiryMargin = TimeSpan.FromMinutes(1);
 
+    private const string MayBeLeft =
+        "You are signed out. Roma could not check this computer's password storage (keyring). If an earlier sign-in is still there, the next start will use it, and you can sign out then.";
+
     private readonly SemaphoreSlim _oneRefresh = new(1);
     private readonly Lock _storeUse = new();
     private readonly ITokenStore _systemStore = store;
@@ -48,7 +59,6 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     private string? _message;
     private string? _progress;
     private string? _storeNote;
-    private bool _isChecking;
     private bool _canTryAgain;
 
     public AccountState State
@@ -81,6 +91,17 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
     }
 
+    /// <summary>The server's fixed id for the account, or null while nobody is signed in or it is not known.</summary>
+    public string? AccountId { get; private set; }
+
+    /// <summary>Whether the last <see cref="GetAccessToken"/> that failed could not reach the server at all.</summary>
+    internal bool IsOffline { get; private set; }
+
+    /// <summary>What syncs the list with this account, or null when nothing does.</summary>
+    public Syncer? Sync { get; internal set; }
+
+    internal SignInServer Server => server;
+
     /// <summary>What went wrong last, or null.</summary>
     public string? Message
     {
@@ -111,13 +132,6 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     {
         get => _storeNote;
         private set => Set(ref _storeNote, value);
-    }
-
-    /// <summary>True while the server is asked whether the sign-in still counts.</summary>
-    public bool IsChecking
-    {
-        get => _isChecking;
-        private set => Set(ref _isChecking, value);
     }
 
     /// <summary>
@@ -153,10 +167,15 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
 
         if (saved is not null && IsSignedOut)
         {
+            AccountId = saved.AccountId;
             Email = saved.Email;
             State = AccountState.SignedIn;
             // Asking at each start also keeps the sign-in from running out, which it does after 14 unused days.
-            await GetAccessToken();
+            // The sync that has just begun asks by itself.
+            if (Sync is null)
+            {
+                await GetAccessToken();
+            }
         }
     }
 
@@ -172,6 +191,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         Message = null;
         Progress = "Your browser is open. Finish signing in there.";
         State = AccountState.SigningIn;
+        var isCancelledLate = false;
         try
         {
             using var listener = new LoopbackListener();
@@ -187,7 +207,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             Progress = "Finishing the sign-in. The server can take a minute to wake up.";
             var tokens = await server.Exchange(code, verifier, listener.Address, cancel.Token);
             var tokenEnd = time.GetUtcNow() + tokens.Lifetime;
-            var signIn = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email);
+            var signIn = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email, tokens.AccountId);
             await UseStore(() =>
             {
                 if (_store == _systemStore)
@@ -199,8 +219,17 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
                     KeepInMemory(signIn);
                 }
             });
-            Use(tokens, signIn, tokenEnd);
-            State = AccountState.SignedIn;
+            // The save can wait for a keyring to be unlocked. Cancelled meanwhile, nobody counts as signed in, so nothing is synced.
+            isCancelledLate = cancel.IsCancellationRequested;
+            if (isCancelledLate)
+            {
+                End(null);
+            }
+            else
+            {
+                Use(tokens, signIn, tokenEnd);
+                State = AccountState.SignedIn;
+            }
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -219,14 +248,13 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
             _signIn = null;
         }
 
-        if (IsSignedOut)
+        if (isCancelledLate)
+        {
+            await ClearSignIn();
+        }
+        else if (IsSignedOut)
         {
             await Start();
-        }
-        // Cancelled while the sign-in was being saved, which can wait for a keyring to be unlocked.
-        else if (cancel.IsCancellationRequested)
-        {
-            await SignOut();
         }
     }
 
@@ -255,13 +283,13 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
                 return _accessToken;
             }
 
-            IsChecking = true;
             return await Refresh(signOuts);
         }
         catch (SignInException e)
         {
             if (IsSignedIn && _signOuts == signOuts)
             {
+                IsOffline = e.InnerException is HttpRequestException;
                 Message = $"{e.Message} Your list still works on this computer.";
                 CanTryAgain = true;
             }
@@ -270,19 +298,36 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
         finally
         {
-            IsChecking = false;
             _oneRefresh.Release();
         }
+    }
+
+    /// <summary>
+    /// <see cref="GetAccessToken"/> with the account the token is for. Null also when the person signed out while it was fetched.
+    /// </summary>
+    /// <param name="refused">A token that the server no longer accepts, so that it is not given again.</param>
+    public async Task<Access?> GetAccess(string? refused = null)
+    {
+        if (refused is not null && refused == _accessToken)
+        {
+            _accessToken = null;
+        }
+
+        return await GetAccessToken() is { } token && token == _accessToken && AccountId is { } id ? new Access(token, id) : null;
     }
 
     /// <summary>Signs out on this computer at once, then tells the server.</summary>
     public async Task SignOut()
     {
-        if (!IsSignedIn)
+        if (IsSignedIn)
         {
-            return;
+            await ClearSignIn();
         }
+    }
 
+    /// <summary>Takes the saved sign-in off this computer, which signs out, then tells the server.</summary>
+    private async Task ClearSignIn()
+    {
         SavedSignIn? saved = null;
         SavedSignIn? left = null;
         var isCleared = true;
@@ -328,12 +373,20 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         var isLeftRevoked = left is not null && await TryRevoke(left.RefreshToken);
         if (!isCleared)
         {
-            if (_signOuts != signOut || !IsSignedIn)
+            if (_signOuts != signOut)
             {
                 return;
             }
 
-            if (isRevoked)
+            if (!IsSignedIn)
+            {
+                // Left by a sign-in that was cancelled while it was being saved.
+                if (IsSignedOut && Message is null && !isRevoked)
+                {
+                    Message = MayBeLeft;
+                }
+            }
+            else if (isRevoked)
             {
                 // What is left in the store opens nothing any more.
                 End(null);
@@ -351,7 +404,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
         else if (!isSystemStoreClean && !isLeftRevoked)
         {
-            Message = "You are signed out. Roma could not check this computer's password storage (keyring). If an earlier sign-in is still there, the next start will use it, and you can sign out then.";
+            Message = MayBeLeft;
         }
         else if (!isRead || (saved is not null && !isRevoked) || (left is not null && !isLeftRevoked))
         {
@@ -399,7 +452,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         }
 
         var tokenEnd = time.GetUtcNow() + tokens.Lifetime;
-        var next = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email ?? saved.Email);
+        var next = new SavedSignIn(server.Address, tokens.RefreshToken, tokens.Email ?? saved.Email, tokens.AccountId ?? saved.AccountId);
         if (!await UseStore(() => Replace(saved, next, signOuts)))
         {
             await EndIfSignedOutElsewhere(signOuts);
@@ -491,6 +544,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     {
         _accessToken = tokens.AccessToken;
         _accessTokenEnd = tokenEnd;
+        AccountId = saved.AccountId;
         Email = saved.Email;
         Message = null;
     }
@@ -498,6 +552,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
     private void End(string? message)
     {
         _accessToken = null;
+        AccountId = null;
         Email = null;
         Message = message;
         State = AccountState.SignedOut;
@@ -631,7 +686,7 @@ public sealed class Account(SignInServer server, ITokenStore store, TimeProvider
         return true;
     }
 
-    private sealed record SavedSignIn(Uri Server, string RefreshToken, string? Email)
+    private sealed record SavedSignIn(Uri Server, string RefreshToken, string? Email, string? AccountId = null)
     {
         // Without this a record prints every value, and tokens must never reach a log.
         public override string ToString() => nameof(SavedSignIn);

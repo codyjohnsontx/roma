@@ -16,7 +16,7 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224094728_CollapsedSections";
+    public override string LastMigrationId => "20261224130148_Sync";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -38,14 +38,22 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
                 b.Property<Guid>("SectionId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SendState")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<long?>("ServerVersion")
@@ -94,8 +102,12 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -108,6 +120,10 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<Guid>("RoutineItemId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SendState")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<long?>("ServerVersion")
@@ -133,14 +149,22 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
                 b.Property<Guid>("SectionId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SendState")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<long?>("ServerVersion")
@@ -186,14 +210,22 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SendState")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
@@ -223,8 +255,12 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("Finished")
@@ -242,6 +278,10 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Seconds")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SendState")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("ServerVersion")
                     .HasColumnType("INTEGER");
@@ -263,8 +303,12 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("FieldClock")
-                    .IsRequired()
                     .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FieldDevices")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsDeleted")
@@ -288,6 +332,10 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("PhaseIndex")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SendState")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("ServerVersion")
                     .HasColumnType("INTEGER");
@@ -343,6 +391,29 @@ partial class RomaDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Key");
 
                 b.ToTable("LocalDevice");
+            });
+
+        modelBuilder.Entity("Roma.Storage.SyncAccountRow", b =>
+            {
+                b.Property<int>("Key")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("AccountId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Email")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("LastSyncedAtUtc")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Since")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Key");
+
+                b.ToTable("SyncAccount");
             });
 #pragma warning restore 612, 618
     }

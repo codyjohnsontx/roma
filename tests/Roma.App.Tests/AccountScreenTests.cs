@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Roma.App.SignIn;
+using Roma.App.Sync;
 using Roma.Core.Days;
 using Xunit;
 
@@ -176,7 +177,7 @@ public sealed class AccountScreenTests : ScreenTest
         _server.Offline.Clear();
         screen.Find<Button>("Try again").Focus(NavigationMethod.Tab);
         screen.Press(PhysicalKey.Enter);
-        await Until(screen, () => _account!.Message is null);
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Synced);
         Assert.False(screen.Has<Button>("Try again"));
         Assert.Equal("Sign out", screen.FocusedName);
     }
@@ -186,7 +187,8 @@ public sealed class AccountScreenTests : ScreenTest
     {
         var screen = await SignedIn();
         _store.CannotClear = true;
-        _server.Offline.Add("*");
+        _server.Offline.Add("/connect/revoke");
+        await Until(screen, () => _account!.Sync!.Status == SyncStatus.Synced);
         screen.Click(SignedInMenu);
         screen.Click("Sign out");
         await Until(screen, () => _account!.Message is not null);
@@ -294,6 +296,8 @@ public sealed class AccountScreenTests : ScreenTest
     public async Task A_sign_in_that_ends_while_a_timer_runs_leaves_the_timer_running(bool onPastDays)
     {
         var screen = await SignedInWithATimer(360, 400);
+        // The next sync finds out.
+        _server.Answers["/sync/pull"] = (HttpStatusCode.Unauthorized, "");
         _server.Answers["/connect/token"] = (HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""");
         screen.Click(onPastDays ? "Past days" : SignedInMenu);
         if (onPastDays)
@@ -302,7 +306,7 @@ public sealed class AccountScreenTests : ScreenTest
         }
 
         Pass(screen, TimeSpan.FromMinutes(1));
-        Assert.Null(await _account!.GetAccessToken());
+        await _account!.Sync!.SyncNow();
         screen.Settle();
 
         // The open menu closes and gives the focus back to its button. In the timer bar the focus stays where it was.
@@ -324,12 +328,14 @@ public sealed class AccountScreenTests : ScreenTest
         Assert.Equal(["Inbox to zero: 60"], SavedTime());
     }
 
-    /// <summary>Signed in for an hour, so the next access token needs a refresh, with a 15 minute timer just started.</summary>
+    /// <summary>Signed in for an hour and synced, with a 15 minute timer just started.</summary>
     private async Task<Screen> SignedInWithATimer(int width, int height)
     {
         Seed(list => list.AddRoutineItem(Dec22, list.AddSection("Work").Id, "Inbox to zero", TimerSetup.Countdown(15)));
         var screen = await SignedIn(width, height);
         Pass(screen, TimeSpan.FromHours(1));
+        // The hour makes a sync due. Left running, it would meet what the test makes the server answer next.
+        await _account!.Sync!.SyncNow();
         screen.Click("Timer for Inbox to zero");
         screen.Click("Start the timer for Inbox to zero");
         Assert.Equal("Inbox to zero | Countdown | 15:00", screen.TimerBar);
