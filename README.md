@@ -8,6 +8,8 @@ Clicking an item's title opens the timer picker: a countdown or focus rounds wit
 
 **Past days** in the header opens the days before today, newest first. Picking one shows its list read-only: what was checked, and the focus time logged for each item. Each "every day" item in today's list also shows a line such as "5 of 7 days, 2h 30m". The first part is the days it was checked among today and the six days before. The second is its focus time this week, from the first day of the week of your computer's language and region settings through today. Days change at 4:00 AM here too, and a timer's time counts for the day the timer was started on. When an item has no focus time this week the line shows the days alone, such as "5 of 7 days". The line changes as soon as a timer stops or finishes. The timer bar stays at the bottom of the window while the past days are open, and Pause and Stop work from there too.
 
+The app can also sign in to a Roma server with Google, but that part is off until a build is given a [server address](#sign-in).
+
 Running with the window closed, the tray, the menu bar and alerts are not built yet, and neither is sync. Builds are not signed with an Apple or Microsoft developer certificate and are meant for testing.
 
 ## Project layout
@@ -15,12 +17,12 @@ Running with the window closed, the tray, the menu bar and alerts are not built 
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
 - `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` (with the history counting: streaks, weekly time and past days) and the timer engine in `Timers/`. No Avalonia or operating system references.
 - `src/Roma.Storage`: the local SQLite database, through EF Core, with its migrations.
-- `src/Roma.App`: screens shared by every platform, the day list in `Days/` and the past days in `History/`. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look.
+- `src/Roma.App`: screens shared by every platform, the day list in `Days/` and the past days in `History/`. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look. `SignIn/` holds the sign-in and the account menu.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
 - `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.
 - `tests/Roma.Storage.Tests`: storage tests on temporary database files.
-- `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`) that click and type in the real window on a temporary database.
+- `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`) that click and type in the real window on a temporary database, and sign-in tests with a fake server and a fake keyring. One test uses a real gnome-keyring on its own D-Bus, and is skipped where `/usr/bin` lacks `dbus-daemon`, `dbus-send` or `gnome-keyring-daemon`.
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
 ## Building it yourself
@@ -54,6 +56,27 @@ After changing a stored type, add a migration with the EF Core tool (`dotnet too
 ```bash
 dotnet ef migrations add <Name> --project src/Roma.Storage
 ```
+
+## Sign-in
+
+Roma is a complete app with nobody signed in. Signing in will let a server sync the list between computers, which is not built yet.
+
+The server's address is the `RomaServerAddress` property in `src/Roma.App/Roma.App.csproj`. It is empty, and while it is empty the app shows no sign-in and makes no network call. To turn sign-in on for every build, CI builds included, put the address there and commit it:
+
+```xml
+<RomaServerAddress>https://roma.example.com</RomaServerAddress>
+```
+
+To try an address in one build, pass it on the command line: `dotnet run --project src/Roma.Desktop -p:RomaServerAddress=https://roma.example.com`. The address must start with `https://`.
+
+With an address set, the day list has an account button at the top right:
+
+1. **Sign in with Google** opens the system browser at the server and waits up to 5 minutes on `http://127.0.0.1:<any free port>/` for it to come back. The list keeps working meanwhile, and **Cancel** ends the wait. Someone the server does not let in sees that in the browser.
+2. The menu shows the email the server gave. The app refreshes the sign-in at each start, because the server ends one that has not been used for 14 days.
+3. If the server cannot be reached, the menu says so and the person stays signed in. Only when the server refuses the sign-in does Roma ask for a new one.
+4. **Sign out** clears this computer and ends the sign-in on the server. Offline it still clears this computer. If the sign-in can be neither removed here nor ended on the server, the person stays signed in and the menu says so.
+
+The sign-in is kept in the Keychain on a Mac, in the file `sign-in.bin` encrypted with DPAPI on Windows, and in the system keyring (libsecret) on Linux. If that storage cannot be used, Roma keeps the sign-in in memory only, says so in the menu, and needs a new sign-in after each start. Signing in or out then still tries to clear what that storage held. It never writes a plain file. The empty file `sign-in.lock` beside the database keeps two copies of Roma from refreshing at once, and one from saving a refreshed sign-in while the other signs out.
 
 ## Downloading a CI build
 

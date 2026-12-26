@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Roma.App.History;
+using Roma.App.SignIn;
 using Roma.App.Timers;
 using Roma.Core.Days;
 using Roma.Core.Timers;
@@ -38,8 +39,9 @@ public sealed class DayListViewModel : ObservableObject
     private TimerPickerViewModel? _picker;
 
     /// <exception cref="RomaDatabaseException">The stored timer cannot be read.</exception>
-    public DayListViewModel(ChecklistStore store)
+    public DayListViewModel(ChecklistStore store, Account? account = null)
     {
+        Account = account;
         _store = store;
         _engine = new TimerEngine(store.Checklist, store.DeviceId, store.LoadTimer());
         Timer = new TimerBarViewModel(this);
@@ -49,6 +51,9 @@ public sealed class DayListViewModel : ObservableObject
     }
 
     public ObservableCollection<SectionViewModel> Sections { get; } = [];
+
+    /// <summary>The account menu's sign-in, or null when this build has no server to sign in to.</summary>
+    public Account? Account { get; }
 
     /// <summary>The bar that shows the running or paused timer.</summary>
     public TimerBarViewModel Timer { get; }

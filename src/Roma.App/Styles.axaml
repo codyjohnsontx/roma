@@ -64,9 +64,25 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="{DynamicResource RomaSectionRadius}" />
   </Style>
+  <!-- A message in the page, with its buttons. -->
+  <Style Selector="Border.notice">
+    <Setter Property="Background" Value="{DynamicResource RomaPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaAccentBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaSectionRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource RomaMenuPadding}" />
+  </Style>
   <Style Selector="Border.row">
     <Setter Property="BorderBrush" Value="{DynamicResource RomaRowLineBrush}" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+
+  <!-- A menu that opens from a button. -->
+  <Style Selector="FlyoutPresenter.menu">
+    <Setter Property="Background" Value="{DynamicResource RomaPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaControlLineBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RomaSectionRadius}" />
+    <Setter Property="Padding" Value="{DynamicResource RomaMenuPadding}" />
   </Style>
 
   <!-- A box that floats over the screen: the timer picker and the timer bar. -->

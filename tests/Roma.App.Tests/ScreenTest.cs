@@ -1,6 +1,8 @@
 using System.Globalization;
+using Avalonia.Controls;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Roma.App.SignIn;
 using Roma.Core.Days;
 using Roma.Core.Tests;
 using Roma.Core.Timers;
@@ -20,6 +22,10 @@ public abstract class ScreenTest : IDisposable
     private MainWindow? _window;
 
     internal TestClock Clock { get; } = TestClock.At(2026, 12, 22);
+
+    /// <summary>Makes the sign-in of the next start. Null, as in a build without a server address, unless a test sets it.</summary>
+    protected Func<Window, Account?>? MakeAccount { get; set; }
+
     protected string DbPath => Path.Combine(_folder, "roma.db");
 
     public void Dispose()
@@ -37,7 +43,7 @@ public abstract class ScreenTest : IDisposable
     {
         _window?.Close();
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
-        _window = App.OpenMainWindow(DbPath, time ?? Clock);
+        _window = App.OpenMainWindow(DbPath, time ?? Clock, MakeAccount);
         _window.Width = width ?? _window.Width;
         _window.Height = height ?? _window.Height;
         _window.Show();

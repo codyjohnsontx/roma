@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Roma.App.Days;
+using Roma.App.SignIn;
 using Roma.Storage;
 
 namespace Roma.App;
@@ -16,7 +17,7 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = OpenMainWindow(RomaDatabase.DefaultPath);
+            desktop.MainWindow = OpenMainWindow(RomaDatabase.DefaultPath, TimeProvider.System, MakeAccount);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -28,13 +29,19 @@ public partial class App : Application
     /// </summary>
     public static MainWindow OpenMainWindow(string databasePath) => OpenMainWindow(databasePath, TimeProvider.System);
 
-    public static MainWindow OpenMainWindow(string databasePath, TimeProvider time)
+    /// <param name="makeAccount">Makes the sign-in for the window. Without it, or when it returns null, the app has none.</param>
+    public static MainWindow OpenMainWindow(string databasePath, TimeProvider time, Func<Window, Account?>? makeAccount = null)
     {
         var window = new MainWindow();
         try
         {
             var store = ChecklistStore.Load(RomaDatabase.Open(databasePath, time));
-            window.Content = new MainView { DataContext = new DayListViewModel(store) };
+            var account = makeAccount?.Invoke(window);
+            window.Content = new MainView { DataContext = new DayListViewModel(store, account) };
+            if (account is not null)
+            {
+                window.Opened += async (_, _) => await account.Start();
+            }
         }
         catch (RomaDatabaseException e)
         {
@@ -43,4 +50,12 @@ public partial class App : Application
 
         return window;
     }
+
+    private static Account? MakeAccount(Window window) => SignInServer.BuiltInAddress is { } address
+        ? new Account(
+            new SignInServer(address),
+            new SystemTokenStore(Path.GetDirectoryName(RomaDatabase.DefaultPath)!),
+            TimeProvider.System,
+            page => window.Launcher.LaunchUriAsync(page))
+        : null;
 }
