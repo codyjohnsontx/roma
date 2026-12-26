@@ -21,6 +21,7 @@ public sealed class DayListViewModel : ObservableObject
     private ChecklistStore _store;
     private ITimer? _dayTimer;
     private DateOnly _day;
+    private DateOnly _readDay;
     private string _dateText = "";
     private string _progressText = "";
     private string _newSectionName = "";
@@ -30,6 +31,7 @@ public sealed class DayListViewModel : ObservableObject
     {
         _store = store;
         Refresh();
+        _readDay = _day;
     }
 
     public ObservableCollection<SectionViewModel> Sections { get; } = [];
@@ -67,6 +69,7 @@ public sealed class DayListViewModel : ObservableObject
     /// <summary>Adds the typed section at the end of the list.</summary>
     public void AddSection()
     {
+        ShowNewDay();
         if (Try(() => Checklist.AddSection(NewSectionName)))
         {
             NewSectionName = "";
@@ -76,22 +79,32 @@ public sealed class DayListViewModel : ObservableObject
     /// <summary>
     /// Shows the new day if one has started. Returns true when it has, so the list on screen changed.
     /// The new day is made from the saved list, because a second copy of Roma may have changed it.
+    /// While that list cannot be read, each call tries again.
     /// </summary>
     public bool ShowNewDay()
     {
-        if (Checklist.Today == _day)
+        var today = Checklist.Today;
+        var isNewDay = today != _day;
+        if (!isNewDay && today == _readDay)
         {
             return false;
         }
 
-        foreach (var item in Sections.SelectMany(s => s.Items))
+        if (isNewDay)
         {
-            item.IsAskingDelete = false;
+            foreach (var item in Sections.SelectMany(s => s.Items))
+            {
+                item.IsAskingDelete = false;
+            }
         }
 
-        ReadSaved();
+        if (ReadSaved())
+        {
+            _readDay = today;
+        }
+
         Refresh();
-        return true;
+        return isNewDay;
     }
 
     /// <summary>Starts showing the new day when it begins at 4:00 AM, until <see cref="StopWatchingForNewDay"/>.</summary>
@@ -125,11 +138,15 @@ public sealed class DayListViewModel : ObservableObject
         section.IsCollapsed = _store.IsCollapsed(section.Id);
     }
 
-    internal void Move(SectionViewModel section, bool up) =>
+    internal void Move(SectionViewModel section, bool up)
+    {
+        ShowNewDay();
         Try(() => _ = up ? Checklist.MoveSectionUp(section.Id) : Checklist.MoveSectionDown(section.Id));
+    }
 
     internal void Rename(SectionViewModel section)
     {
+        ShowNewDay();
         if (Try(() => Checklist.RenameSection(section.Id, section.RenameText)))
         {
             section.IsRenaming = false;
@@ -151,7 +168,7 @@ public sealed class DayListViewModel : ObservableObject
     }
 
     internal void SetDone(ItemViewModel item, bool done) =>
-        ChangeItem(() => Checklist.SetDone(_day, item.Kind, item.Id, done));
+        ChangeItem(item, () => Checklist.SetDone(_day, item.Kind, item.Id, done));
 
     internal void Delete(ItemViewModel item)
     {
@@ -161,23 +178,24 @@ public sealed class DayListViewModel : ObservableObject
         }
         else
         {
-            ChangeItem(() => Checklist.DeleteOneOffItem(_day, item.Id));
+            ChangeItem(item, () => Checklist.DeleteOneOffItem(_day, item.Id));
         }
     }
 
     internal void RemoveFromToday(ItemViewModel item) =>
-        ChangeItem(() => Checklist.RemoveRoutineItemFromDay(_day, item.Id));
+        ChangeItem(item, () => Checklist.RemoveRoutineItemFromDay(_day, item.Id));
 
     internal void StopRepeating(ItemViewModel item) =>
-        ChangeItem(() => Checklist.StopRepeating(_day, item.Id));
+        ChangeItem(item, () => Checklist.StopRepeating(_day, item.Id));
 
     /// <summary>
     /// Changes an item on the list. If a new day started since the list was shown, the row that was used
-    /// belongs to yesterday, so the new day is shown and the change is not made.
+    /// belongs to yesterday, so the new day is shown and the change is not made. It is also not made when
+    /// reading the saved list took the row away.
     /// </summary>
-    private void ChangeItem(Action change)
+    private void ChangeItem(ItemViewModel item, Action change)
     {
-        if (!ShowNewDay())
+        if (!ShowNewDay() && Sections.Any(s => s.Items.Contains(item)))
         {
             Try(change);
         }
@@ -255,25 +273,29 @@ public sealed class DayListViewModel : ObservableObject
 
     /// <summary>
     /// Reads the saved list again. A change here that is not saved yet is saved first, and while that fails
-    /// the list stays as it is, because the change would be lost.
+    /// the list stays as it is, because the change would be lost. Returns false when the list was not read.
     /// </summary>
-    private void ReadSaved()
+    private bool ReadSaved()
     {
         if (_store.HasUnsavedChanges)
         {
             Save();
         }
 
-        if (!_store.HasUnsavedChanges)
+        if (_store.HasUnsavedChanges)
         {
-            try
-            {
-                ReadAgain();
-            }
-            catch (RomaDatabaseException)
-            {
-                // The list in memory is still right for this copy, and the next change says what is wrong.
-            }
+            return false;
+        }
+
+        try
+        {
+            ReadAgain();
+            return true;
+        }
+        catch (RomaDatabaseException)
+        {
+            // The list in memory is still right for this copy, and the next change says what is wrong.
+            return false;
         }
     }
 

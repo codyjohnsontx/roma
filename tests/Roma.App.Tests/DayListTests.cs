@@ -2,8 +2,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Roma.Core.Days;
-using Roma.Storage;
 using Xunit;
 
 namespace Roma.App.Tests;
@@ -25,6 +25,13 @@ public sealed class DayListTests : ScreenTest
         var chapter = list.AddOneOffItem(Dec22, study, "Read chapter 3");
         list.SetDone(Dec22, ItemKind.OneOff, chapter.Id, true);
     });
+
+    /// <summary>A second copy of Roma checks "Call the bank" off on Tuesday.</summary>
+    private void CheckOffTheBankInASecondCopy() => Seed(list =>
+        list.SetDone(Dec22, ItemKind.OneOff, list.OneOffItems.Single(i => i.Title == "Call the bank").Id, true));
+
+    private void AssertTheBankWasDoneOnTuesday() =>
+        Assert.Contains(SavedChecklist().GetDay(Dec22).Sections.Single(s => s.Name == "Personal").Items, i => i.Title == "Call the bank" && i.IsDone);
 
     [AvaloniaFact]
     public void A_new_database_shows_today_and_a_place_to_add_the_first_section()
@@ -468,11 +475,8 @@ public sealed class DayListTests : ScreenTest
     {
         SeedMockupDay();
         var screen = Start();
-        // A second copy checks the item off on Tuesday. This window has not read that and shows it open.
-        var other = ChecklistStore.Load(RomaDatabase.Open(DbPath, Clock));
-        var bank = other.Checklist.OneOffItems.Single(i => i.Title == "Call the bank");
-        other.Checklist.SetDone(Dec22, ItemKind.OneOff, bank.Id, true);
-        other.Save();
+        CheckOffTheBankInASecondCopy();
+        // This window has not read that and shows the item open.
         Assert.Contains("[ ] Call the bank", screen.Items("Personal"));
 
         Clock.Advance(TimeSpan.FromDays(1));
@@ -481,7 +485,79 @@ public sealed class DayListTests : ScreenTest
         // It was done on Tuesday, so Wednesday does not carry it over, and its done day stays Tuesday.
         Assert.Equal("Wednesday, December 23", screen.Date);
         Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
-        Assert.Contains(SavedChecklist().GetDay(Dec22).Sections[0].Items, i => i.Title == "Call the bank" && i.IsDone);
+        AssertTheBankWasDoneOnTuesday();
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Add section", "Personal, Work, Study, Home")]
+    [InlineData("Move Work up", "Work, Personal, Study")]
+    [InlineData("Move Work down", "Personal, Study, Work")]
+    [InlineData("Save the name", "Personal, Work, Reading")]
+    public void Changing_a_section_after_the_day_changed_shows_the_new_day_from_the_saved_list(string buttonName, string sections)
+    {
+        SeedMockupDay();
+        var screen = Start();
+        CheckOffTheBankInASecondCopy();
+        screen.Type("New section name", "Home");
+        screen.Click("Rename Study");
+        screen.Type("Reading");
+        screen.Click("Delete Stretch");
+        var button = screen.Button(buttonName);
+
+        // The clock passes 4:00 AM and the button is used before the day timer gets its turn.
+        Clock.Advance(TimeSpan.FromDays(1));
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        screen.Settle();
+
+        Assert.Equal("Wednesday, December 23", screen.Date);
+        Assert.Equal(sections, string.Join(", ", SavedSections()));
+        // The bank item was done on Tuesday, and Tuesday's delete question about Stretch is closed.
+        Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
+        AssertTheBankWasDoneOnTuesday();
+    }
+
+    [AvaloniaFact]
+    public void The_saved_list_is_read_later_when_an_unsaved_change_held_it_up_at_the_new_day()
+    {
+        SeedMockupDay();
+        var screen = Start();
+        CheckOffTheBankInASecondCopy();
+        Sql("ALTER TABLE OneOffItem RENAME TO Hidden");
+        screen.Type("New item in Work", "Reply to Sam");
+        screen.Press(PhysicalKey.Enter);
+        Clock.Advance(TimeSpan.FromDays(1));
+        screen.Settle();
+        Assert.Equal("Wednesday, December 23", screen.Date);
+        Assert.Contains("[ ] Call the bank | carried from yesterday", screen.Items("Personal"));
+
+        Sql("ALTER TABLE Hidden RENAME TO OneOffItem");
+        Clock.Advance(TimeSpan.FromMinutes(1));
+        screen.Settle();
+
+        Assert.Null(screen.SaveError);
+        Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
+        Assert.Contains("[ ] Reply to Sam | carried from yesterday", screen.Items("Work"));
+        Assert.Contains("[ ] Reply to Sam", SavedItems("Work"));
+        AssertTheBankWasDoneOnTuesday();
+    }
+
+    [AvaloniaFact]
+    public void Checking_an_item_after_a_failed_read_at_the_new_day_reads_the_saved_list_first()
+    {
+        SeedMockupDay();
+        var screen = Start();
+        CheckOffTheBankInASecondCopy();
+        Sql("ALTER TABLE CollapsedSection RENAME TO Hidden");
+        Clock.Advance(TimeSpan.FromDays(1));
+        screen.Settle();
+        Assert.Equal("Wednesday, December 23", screen.Date);
+        Assert.Contains("[ ] Call the bank | carried from yesterday", screen.Items("Personal"));
+
+        Sql("ALTER TABLE Hidden RENAME TO CollapsedSection");
+        screen.Click<CheckBox>("Call the bank");
+
+        Assert.Equal(["[ ] Practice guitar | every day | 30 min", "[ ] Stretch | every day"], screen.Items("Personal"));
+        AssertTheBankWasDoneOnTuesday();
     }
 
     [AvaloniaFact]
