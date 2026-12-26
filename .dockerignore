@@ -1,0 +1,13 @@
+# Send only what the server image needs, so no local file can end up in it.
+*
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src
+src/*
+!src/Roma.Core
+!src/Roma.Data
+!src/Roma.Server
+**/bin
+**/obj
+**/.env*

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- How the synced rows map to tables, shared by the desktop's SQLite database and the server's Postgres one.
+       Never reference a database provider here: the desktop must not ship Npgsql, nor the server SQLite. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Roma.Core\Roma.Core.csproj" />
+  </ItemGroup>
+</Project>

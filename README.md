@@ -15,14 +15,18 @@ Running with the window closed, the tray, the menu bar and alerts are not built 
 ## Project layout
 
 - `Roma.slnx` holds every project that builds on Linux and Windows. `src/Roma.Mac` is left out because it targets `net11.0-macos` and builds only on macOS; build it by path there.
-- `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` (with the history counting: streaks, weekly time and past days) and the timer engine in `Timers/`. No Avalonia or operating system references.
-- `src/Roma.Storage`: the local SQLite database, through EF Core, with its migrations.
+- `Roma.Server.slnx` holds the server and the projects it shares with the app, so building the app never builds the server.
+- `src/Roma.Core`: platform-free code, today the day model and rules in `Days/` (with the history counting: streaks, weekly time and past days), the timer engine in `Timers/`, and how synced rows merge in `Sync/`. No Avalonia or operating system references.
+- `src/Roma.Data`: how the synced rows map to tables, through EF Core. The app and the server share it, so it references no database driver.
+- `src/Roma.Storage`: the app's local SQLite database, with its migrations.
 - `src/Roma.App`: screens shared by every platform, the day list in `Days/` and the past days in `History/`. `Look.axaml` holds the shared colours (light and dark), font sizes, spacing and corners, so start there to change the look. `SignIn/` holds the sign-in and the account menu.
 - `src/Roma.Desktop`: the Linux and Windows app.
 - `src/Roma.Mac`: the macOS app (Apple silicon, macOS 14 or newer, ad-hoc signed).
+- `src/Roma.Server`: the sync server (ASP.NET Core): sign-in, push and pull, and the same tables on Postgres with their migrations.
 - `tests/Roma.Core.Tests`: unit tests for `Roma.Core`, with a fake clock.
 - `tests/Roma.Storage.Tests`: storage tests on temporary database files.
 - `tests/Roma.App.Tests`: headless screen tests (`Avalonia.Headless.XUnit`) that click and type in the real window on a temporary database, and sign-in tests with a fake server and a fake keyring. One test uses a real gnome-keyring on its own D-Bus, and is skipped where `/usr/bin` lacks `dbus-daemon`, `dbus-send` or `gnome-keyring-daemon`.
+- `tests/Roma.Server.Tests`: server tests, some of them on a real Postgres server.
 - Package versions live in `Directory.Packages.props`. Warnings are errors.
 
 ## Building it yourself
@@ -77,6 +81,119 @@ With an address set, the day list has an account button at the top right:
 4. **Sign out** clears this computer and ends the sign-in on the server. Offline it still clears this computer. If the sign-in can be neither removed here nor ended on the server, the person stays signed in and the menu says so.
 
 The sign-in is kept in the Keychain on a Mac, in the file `sign-in.bin` encrypted with DPAPI on Windows, and in the system keyring (libsecret) on Linux. If that storage cannot be used, Roma keeps the sign-in in memory only, says so in the menu, and needs a new sign-in after each start. Signing in or out then still tries to clear what that storage held. It never writes a plain file. The empty file `sign-in.lock` beside the database keeps two copies of Roma from refreshing at once, and one from saving a refreshed sign-in while the other signs out.
+
+## Server
+
+The server signs people in and syncs the app's data between their computers. It is not deployed anywhere, and the app does not use it yet.
+
+It reads its settings from environment variables. If one is missing or cannot be used, the server does not start, and the error names it.
+
+| Variable | Value |
+|---|---|
+| `ConnectionStrings__Roma` | The Postgres connection string. |
+| `Google__ClientId`, `Google__ClientSecret` | A Google OAuth client of the type "Web application". Its redirect address is the server's own address followed by `/signin-google`. |
+| `OwnerEmail` | The owner's Google email. It is put on the allow list each time the database is migrated. |
+| `SigningKey` | Signs tokens. Make one with `openssl genrsa 3072 \| openssl base64 -A`. |
+| `EncryptionKey` | Encrypts tokens. Make one with `openssl rand -base64 32`. |
+| `SignUpMode` | Optional. `AllowList` (the default) lets in only the emails in the `AllowedUser` table. `Open` lets in anyone with a Google account. |
+
+The two keys live in the environment so that they stay the same when the host restarts the server with an empty disk. Changing either one signs everybody out.
+
+`GET /health` replies `{"status":"ok"}`, which means only that the server process is running. It does not check the database and answers while the database is down. The server does not create or migrate the database when it starts.
+
+### Sign-in
+
+The server uses [OpenIddict](https://documentation.openiddict.com/) and is the only part of Roma that talks to Google. The app will sign in like this:
+
+1. It listens on `http://127.0.0.1:<any free port>/` and opens the browser at `/connect/authorize` with the client id `roma-desktop`, the scopes `openid email offline_access` and an S256 PKCE challenge. No other redirect address is accepted, and there is no client secret.
+2. The person picks a Google account. Google must have verified its email. Someone who is not allowed in sees "Roma is not open for sign-up yet", and no account is made.
+3. The browser returns to the app with a code, which works once, for 5 minutes. The app exchanges it at `/connect/token` for an access token (1 hour), a refresh token (14 days) and an identity token that holds the email.
+4. Each refresh gives a new refresh token and ends the old one. Using an old one again ends that whole sign-in. `/connect/revoke` ends a refresh token at sign-out.
+
+The allow list is checked at each sign-in, at each refresh and at each sync request, so someone taken off it gets no more data at once. To add a person, run this on the database:
+
+```sql
+INSERT INTO "AllowedUser" ("Email") VALUES ('friend@example.com');
+```
+
+Sign-in works only over HTTPS. Behind a host that handles HTTPS itself, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so that the server knows the original address was HTTPS.
+
+### Sync
+
+Both routes need the access token in an `Authorization: Bearer` header, and give only the rows of the person it belongs to. The message types are in `src/Roma.Core/Sync`, for the app and the server.
+
+- `POST /sync/push` takes `{"deviceId": ..., "rows": [...]}` with at most 500 rows and 1 MiB. It stores all of the rows or none, and replies 204. Sending the same push again changes nothing, so the app can repeat one whose reply never came.
+- `GET /sync/pull?since=<version>` replies `{"rows": [...], "serverVersion": ..., "hasMore": ...}` with at most 500 rows stored after that version, deleted ones included. The first pull uses 0, and each later one uses the last `serverVersion`. While `hasMore` is true, pull again. The app's own rows come back too, because another device's change may be merged into them.
+
+`since` belongs to one account id, the `sub` of the token, which the app can read in the identity token. When a sign-in gives another `sub` than before, `since` goes back to 0. If that is because the person's account was made again, the app then also pushes everything. It cannot wait for `unknown_version`, because the new account may already have reached the old number.
+
+Known limit: the server cannot tell that an older backup of its database was restored. After a restore, every computer must start again from 0 and push everything, or it can miss rows without an error.
+
+A row names its table and id, and has the last change to each field:
+
+```json
+{
+  "table": "OneOffItem",
+  "id": "0198f3a2-6c1b-7d10-9c55-2f1f6d1c8a01",
+  "fields": {
+    "Title": { "value": "Call the bank", "changedAtUtc": "2026-12-24T09:00:00Z", "deviceId": "6f1c7c1e-7a55-4a53-8d3e-0c6a4a1b2c3d" }
+  }
+}
+```
+
+A field that has been empty since the row was made is left out. A row that the server may not have yet needs all its other fields. A pulled field keeps the time and the device it came with, also when the app sends it on.
+
+How changes come together:
+
+- Each field is merged on its own. The later change wins, and the higher device id breaks a tie. The order in which changes arrive makes no difference.
+- A deleted row stays deleted, also when another device edits it later.
+- A time entry is only ever added. If its id is already there, the stored one stays as it is.
+- Only the device that started a timer sends it. The same goes for the device that logged a time entry.
+- One timer runs per account. When two devices each start one offline, the first to reach the server keeps running. A paused timer, or one whose last phase must have ended by now, does not count. When a device stops one timer and starts another, it sends the stopped one first or in the same push.
+- A row may point at an item that is missing or deleted.
+
+A refused request changes nothing. The reply is `{"error": ..., "message": ...}`, with `table`, `id` and `field` when it is about one row.
+
+| Status and `error` | Meaning | What the app does |
+|---|---|---|
+| 401, no body | The access token is missing, has expired or was ended. | Refresh it and try again. If the refresh is refused, ask the person to sign in. |
+| 403 `not_allowed` | The account was deleted or taken off the allow list. | Stop syncing, keep the local data and say so. |
+| 400 `malformed`, `invalid_value` | The request or a value does not fit. | Do not repeat it. Keep the changes, log the message and show that sync has a problem. |
+| 400 `unknown_field` | The server does not know a table or field, so the app is newer than the server. | Keep the changes and try again after the server is updated. |
+| 413 `too_large` | More than 500 rows or 1 MiB. | Send the rows in smaller pushes, oldest change first. |
+| 409 `clock_ahead` | A change time is more than 5 minutes ahead of the server's clock. | Ask the person to correct the computer's clock, then give the unsent changes the current time and push again. |
+| 409 `timer_running` | Another timer is running. | Stop this device's own timer as usual, which logs its time, then push again and pull. |
+| 409 `other_device` | A timer or time entry of another device. | Leave that row out. Only its own device sends it. |
+| 409 `unknown_version` | `since` is higher than any version of this account, so it does not belong to it. A lower number from another account is not noticed. | Pull from 0, then push everything. |
+| No reply, or 5xx | The server is starting or has a problem. | Keep the changes and send the same push later. |
+
+### Tests and image
+
+The database tests need a Postgres server. Each test makes its own database there and drops it afterwards, so the user must be allowed to create databases. Without `ROMA_TEST_POSTGRES` those tests are skipped, except in CI, where they fail.
+
+```bash
+docker run --rm --detach --name roma-postgres --publish 127.0.0.1:5432:5432 --env POSTGRES_PASSWORD=postgres postgres:18
+ROMA_TEST_POSTGRES="Host=localhost;Username=postgres;Password=postgres" dotnet test Roma.Server.slnx
+docker stop roma-postgres
+```
+
+In the sign-in and sync tests the server runs unchanged and only Google's replies are fake. The fake is part of the test project, and no setting of the server can turn it on.
+
+To build the container image and run it with the variables above in a file named `server.env`, one `NAME=value` on each line:
+
+```bash
+docker build -t roma-server .
+docker run --rm --publish 127.0.0.1:8080:8080 --env-file server.env roma-server
+curl http://127.0.0.1:8080/health
+```
+
+The image listens on port 8080, runs as a user without root rights and holds no passwords or keys. The [Server workflow](.github/workflows/server.yml) builds it and runs the tests for every pull request and every push to `main`.
+
+A change to a stored type needs a migration for the server too:
+
+```bash
+dotnet ef migrations add <Name> --project src/Roma.Server
+```
 
 ## Downloading a CI build
 
