@@ -228,7 +228,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
         return true;
     }
 
-    bool ISyncScreen.StopTimer()
+    bool ISyncScreen.StopTimer(Guid id)
     {
         if (!IsRunning())
         {
@@ -244,7 +244,7 @@ public sealed class DayListViewModel : ObservableObject, ISyncScreen
 
         return !IsRunning();
 
-        bool IsRunning() => _engine.Current is { State: TimerRunState.Running };
+        bool IsRunning() => _engine.Current is { State: TimerRunState.Running } run && run.Id == id;
     }
 
     /// <summary>Starts the timer the picker describes and closes the picker. A timer that is still going is stopped first.</summary>

@@ -154,10 +154,11 @@ public sealed class LocalSyncStore(RomaDatabase database)
     public void MarkRefused(string accountId, SyncRow row) => Mark(accountId, [row], SendState.Refused);
 
     /// <summary>
-    /// Gives the waiting changes of this device that are stamped later than now the current time.
+    /// Gives the waiting changes of this device that are stamped later than now the current time, and pulls everything again:
+    /// a change from elsewhere that lost to the wrong time here may be the later one now, and the server does not send it twice.
     /// Returns false when there are none, and then a clock that is ahead has not been corrected yet.
     /// </summary>
-    public bool RestampFromFuture(string accountId) => UseOwn(accountId, (context, _) =>
+    public bool RestampFromFuture(string accountId) => UseOwn(accountId, (context, account) =>
     {
         var now = database.Time.GetUtcNow().UtcDateTime;
         var isAny = false;
@@ -172,6 +173,11 @@ public sealed class LocalSyncStore(RomaDatabase database)
             }
 
             bool IsAhead(KeyValuePair<string, DateTime> field) => field.Value > now && devices[field.Key] == database.DeviceId;
+        }
+
+        if (isAny)
+        {
+            account.Since = 0;
         }
 
         context.SaveSynced();

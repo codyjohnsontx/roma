@@ -328,12 +328,14 @@ public sealed class AccountScreenTests : ScreenTest
         Assert.Equal(["Inbox to zero: 60"], SavedTime());
     }
 
-    /// <summary>Signed in for an hour, with a 15 minute timer just started.</summary>
+    /// <summary>Signed in for an hour and synced, with a 15 minute timer just started.</summary>
     private async Task<Screen> SignedInWithATimer(int width, int height)
     {
         Seed(list => list.AddRoutineItem(Dec22, list.AddSection("Work").Id, "Inbox to zero", TimerSetup.Countdown(15)));
         var screen = await SignedIn(width, height);
         Pass(screen, TimeSpan.FromHours(1));
+        // The hour makes a sync due. Left running, it would meet what the test makes the server answer next.
+        await _account!.Sync!.SyncNow();
         screen.Click("Timer for Inbox to zero");
         screen.Click("Start the timer for Inbox to zero");
         Assert.Equal("Inbox to zero | Countdown | 15:00", screen.TimerBar);
