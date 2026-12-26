@@ -5,7 +5,7 @@ using SystemStorage = Microsoft.Identity.Client.Extensions.Msal.Storage;
 namespace Roma.App.SignIn;
 
 /// <summary>Where the sign-in is kept between starts. The calls can wait for the person to unlock a keyring.</summary>
-/// <remarks>Every call but <see cref="TryLock"/> may throw a <see cref="TokenStoreException"/>.</remarks>
+/// <remarks>Every call may throw a <see cref="TokenStoreException"/>.</remarks>
 public interface ITokenStore
 {
     string? Read();
@@ -16,7 +16,7 @@ public interface ITokenStore
     /// <summary>Returns only once nothing can be read back.</summary>
     void Clear();
 
-    /// <summary>Held around a refresh, so two copies of Roma never send the same refresh token. Null while another copy holds it.</summary>
+    /// <summary>Held around a refresh, so two copies of Roma never send the same refresh token, and while a sign-out clears the store. Null while another copy holds it.</summary>
     IDisposable? TryLock();
 }
 
@@ -72,6 +72,10 @@ public sealed class SystemTokenStore(string folder) : ITokenStore
         catch (IOException)
         {
             return null;
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            throw new TokenStoreException(e);
         }
     }
 

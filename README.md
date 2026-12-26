@@ -81,7 +81,7 @@ With an address set, the day list has an account button at the top right:
 3. The menu shows how sync stands. If the server cannot be reached, it says so and the person stays signed in. Only when the server refuses the sign-in does Roma ask for a new one.
 4. **Sign out** clears this computer and ends the sign-in on the server. Offline it still clears this computer. If the sign-in can be neither removed here nor ended on the server, the person stays signed in and the menu says so.
 
-The sign-in is kept in the Keychain on a Mac, in the file `sign-in.bin` encrypted with DPAPI on Windows, and in the system keyring (libsecret) on Linux. If that storage cannot be used, Roma keeps the sign-in in memory only, says so in the menu, and needs a new sign-in after each start. Signing in or out then still tries to clear what that storage held. It never writes a plain file. The empty file `sign-in.lock` beside the database keeps two copies of Roma from refreshing at once.
+The sign-in is kept in the Keychain on a Mac, in the file `sign-in.bin` encrypted with DPAPI on Windows, and in the system keyring (libsecret) on Linux. If that storage cannot be used, Roma keeps the sign-in in memory only, says so in the menu, and needs a new sign-in after each start. Signing in or out then still tries to clear what that storage held. It never writes a plain file. The empty file `sign-in.lock` beside the database keeps two copies of Roma from refreshing at once, and one from saving a refreshed sign-in while the other signs out.
 
 ## Sync between computers
 
@@ -180,11 +180,11 @@ A refused request changes nothing. The reply is `{"error": ..., "message": ...}`
 | 400 `malformed`, `invalid_value` | The request or a value does not fit. | Do not repeat it. Keep the changes, log the message and show that sync has a problem. |
 | 400 `unknown_field` | The server does not know a table or field, so the app is newer than the server. | Keep the changes and try again after the server is updated. |
 | 413 `too_large` | More than 500 rows or 1 MiB. | Send the rows in smaller pushes, oldest change first. |
-| 409 `clock_ahead` | A change time is more than 5 minutes ahead of the server's clock. | Ask the person to correct the computer's clock, then give the unsent changes the current time and push again. |
-| 409 `timer_running` | Another timer is running. | Stop this device's own timer as usual, which logs its time, then push again and pull. |
+| 409 `clock_ahead` | A change time is more than 5 minutes ahead of the server's clock. | Ask the person to correct the computer's clock, then give the unsent changes the current time, push again and pull from 0. |
+| 409 `timer_running` | Another timer is running. | Stop the timer that the push held, unless it has stopped since, as usual, which logs its time. Then push again and pull. |
 | 409 `other_device` | A timer or time entry of another device. | Leave that row out. Only its own device sends it. |
 | 409 `unknown_version` | `since` is higher than any version of this account, so it does not belong to it. A lower number from another account is not noticed. | Pull from 0, then push everything. |
-| No reply, or 5xx | The server is starting or has a problem. | Keep the changes and send the same push later. |
+| No reply, 5xx, or a push answered with a success other than 204 | The server is starting or has a problem, or something in front of it answered. | Keep the changes and send the same push later. |
 
 ### Tests and image
 
