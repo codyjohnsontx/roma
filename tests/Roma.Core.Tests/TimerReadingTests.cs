@@ -102,6 +102,34 @@ public class TimerReadingTests
     }
 
     [Fact]
+    public void A_paused_timer_reads_as_nothing_once_a_day_has_passed_since_the_pause()
+    {
+        const double Day = 24 * 60;
+        var paused = Started(ThreeRounds) with { State = TimerRunState.Paused, PausedAtUtc = Start.AddMinutes(10) };
+
+        Assert.Equal("focus 1, 0:15:00 left, paused", Read(paused, 10 + Day - (1 / 60.0)));
+        Assert.Null(Read(paused, 10 + Day));
+        Assert.Null(Read(paused, 10 + (30 * Day)));
+        // Without a pause time nobody can tell how old it is.
+        Assert.Equal("focus 1, 0:25:00 left, paused", Read(paused with { PausedAtUtc = null }, -Day));
+        Assert.Equal("focus 1, 0:00:00 left, paused", Read(paused with { PausedAtUtc = null }, 30 * Day));
+        // Resumed, it is a running timer with a new end.
+        var resumed = paused with { State = TimerRunState.Running, PausedAtUtc = null, PhaseEndsAtUtc = Start.AddMinutes(10 + (2 * Day) + 15) };
+        Assert.Equal("focus 1, 0:14:00 left", Read(resumed, 10 + (2 * Day) + 1));
+    }
+
+    [Fact]
+    public void A_timer_that_was_paused_a_day_ago_does_not_cover_another_one()
+    {
+        var older = Started(HalfHour) with { State = TimerRunState.Paused, PausedAtUtc = Start.AddMinutes(20) };
+        var newer = Started(HalfHour) with { State = TimerRunState.Paused, StartedAtUtc = Start.AddMinutes(5), PausedAtUtc = Start.AddMinutes(10) };
+
+        Assert.Same(newer, TimerReading.Latest([older, newer], Start.AddMinutes(9).AddDays(1))!.Run);
+        Assert.Same(older, TimerReading.Latest([older, newer], Start.AddMinutes(10).AddDays(1))!.Run);
+        Assert.Null(TimerReading.Latest([older, newer], Start.AddMinutes(20).AddDays(1)));
+    }
+
+    [Fact]
     public void A_stopped_or_finished_timer_reads_as_nothing()
     {
         Assert.Null(Read(Started(HalfHour) with { State = TimerRunState.Stopped }, 5));
