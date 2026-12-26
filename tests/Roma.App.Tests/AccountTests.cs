@@ -829,7 +829,10 @@ public sealed class AccountTests
         _store.CannotRead = true;
         var account = NewAccount();
         var screen = new HeldThread();
+        // Without the hold the read can end before the start waits for it, and then nothing is sent to the screen.
+        using var unlocked = _store.HoldRead = new ManualResetEventSlim();
         var starting = screen.Begin(account.Start);
+        unlocked.Set();
 
         // The keyring has refused, and the start has not heard of it yet.
         await Until(() => screen.IsWaiting);
@@ -858,7 +861,10 @@ public sealed class AccountTests
         var browser = new TaskCompletionSource<bool>();
         var account = NewAccount(_ => browser.Task);
         var screen = new HeldThread();
+        // Without the hold the read can end before the start waits for it, and then nothing is sent to the screen.
+        using var unlocked = _store.HoldRead = new ManualResetEventSlim();
         var starting = screen.Begin(account.Start);
+        unlocked.Set();
         await Until(() => screen.IsWaiting);
         var signingIn = account.SignIn();
         await Until(() =>

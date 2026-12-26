@@ -194,7 +194,14 @@ internal sealed class FakeTokenStore : ITokenStore
     /// <summary>The texts written, oldest first.</summary>
     public List<string> Written { get; } = [];
 
-    public string? Read() => CannotRead ? throw new TokenStoreException() : Text;
+    /// <summary>When set, reading waits for it, as for a person who has yet to unlock the keyring.</summary>
+    public ManualResetEventSlim? HoldRead { get; set; }
+
+    public string? Read()
+    {
+        HoldRead?.Wait();
+        return CannotRead ? throw new TokenStoreException() : Text;
+    }
 
     public void Write(string text)
     {
