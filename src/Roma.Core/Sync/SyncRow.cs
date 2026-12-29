@@ -1,3 +1,5 @@
+using Roma.Core.Days;
+
 namespace Roma.Core.Sync;
 
 /// <summary>A field's value, when it was last changed and by which device.</summary>
@@ -26,6 +28,17 @@ public sealed record FieldChange
 public sealed record SyncRow(SyncTable Table, Guid Id, IReadOnlyDictionary<string, FieldChange> Fields)
 {
     public bool IsDeleted => Fields.ContainsKey(SyncTable.IsDeleted);
+
+    /// <summary>
+    /// The row's turn among rows that travel together: a section goes first (-1) and a deleted section last (1), with
+    /// every other row between them (0). The app sends the rows that wait in this order, and the server gives the rows
+    /// of a push their versions in it. So wherever a sync is cut off, a computer has no item without the new section it
+    /// was put in, and no deleted section without the moves of its items that were saved with the deletion.
+    /// Known limit: a row that changes again gets a later version. An item that was moved and has changed since can
+    /// therefore still come after the deletion, on a computer that has been away since before it. README.md says what
+    /// that computer shows, and what an app or a server from before this order does.
+    /// </summary>
+    public int Turn => Table.RowType != typeof(Section) ? 0 : IsDeleted ? 1 : -1;
 
     /// <summary>The device that made the last change to the row.</summary>
     public Guid DeviceId => Fields.Values.MaxBy(f => (f.ChangedAtUtc, f.DeviceId))!.DeviceId;

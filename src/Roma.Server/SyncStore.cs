@@ -41,23 +41,35 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
         await using var transaction = await database.Database.BeginTransactionAsync(cancel);
         var user = await CheckAccess(database.Set<User>().FromSql($"""SELECT * FROM "User" WHERE "Id" = {userId} FOR UPDATE"""), cancel);
 
-        foreach (var table in rows.GroupBy(r => r.Table))
+        var tables = rows.GroupBy(r => r.Table).ToList();
+        Dictionary<(SyncTable Table, Guid Id), EntityEntry> stored = [];
+        foreach (var table in tables)
         {
-            var stored = (await Load(table.Key, userId, cancel, ids: [.. table.Select(r => r.Id)])).ToDictionary(e => Get<Guid>(e, "Id"));
-            foreach (var row in table)
+            foreach (var entry in await Load(table.Key, userId, cancel, ids: [.. table.Select(r => r.Id)]))
             {
-                var entry = stored.GetValueOrDefault(row.Id);
-                var before = entry is null ? null : Read(entry);
-                if (before is { Table.OneWriter: true } && before.DeviceId != push.DeviceId)
-                {
-                    throw NotTheWriter(row);
-                }
+                stored[(table.Key, Get<Guid>(entry, "Id"))] = entry;
+            }
+        }
 
-                var merged = SyncMerge.Merge(before, row);
-                if (!ReferenceEquals(merged, before))
-                {
-                    stored[row.Id] = Write(entry, merged, userId, ++user.LastServerVersion);
-                }
+        // The versions go to sections first and to deleted sections last, as SyncRow.Turn says, in whatever order the
+        // device sent them, and between those table by table. A section that is stored as deleted is a deleted one here,
+        // also when the device that sends it has not heard of that.
+        var inTurn = tables.SelectMany(table => table)
+            .OrderBy(r => r.Turn < 0 && stored.TryGetValue((r.Table, r.Id), out var section) && Get<bool>(section, SyncColumns.IsDeleted) ? 1 : r.Turn)
+            .ToList();
+        foreach (var row in inTurn)
+        {
+            var entry = stored.GetValueOrDefault((row.Table, row.Id));
+            var before = entry is null ? null : Read(entry);
+            if (before is { Table.OneWriter: true } && before.DeviceId != push.DeviceId)
+            {
+                throw NotTheWriter(row);
+            }
+
+            var merged = SyncMerge.Merge(before, row);
+            if (!ReferenceEquals(merged, before))
+            {
+                stored[(row.Table, row.Id)] = Write(entry, merged, userId, ++user.LastServerVersion);
             }
         }
 

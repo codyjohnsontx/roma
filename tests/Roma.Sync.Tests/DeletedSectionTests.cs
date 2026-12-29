@@ -281,6 +281,83 @@ public sealed class DeletedSectionTests : SyncTest
         Assert.Contains($"[x] {item}", windows.Screen.Items("Office"));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_sync_that_is_cut_inside_a_large_deletion_leaves_every_item_in_a_section(bool cutThePull, bool intoNewSection)
+    {
+        var target = intoNewSection ? "Inbox" : "Home";
+        var mac = NewComputer();
+        mac.Change(list =>
+        {
+            var work = list.AddSection("Work").Id;
+            if (!intoNewSection)
+            {
+                list.AddSection("Home");
+            }
+
+            for (var i = 0; i < 510; i++)
+            {
+                list.AddOneOffItem(list.Today, work, $"Item {i}");
+            }
+        });
+        mac.Start();
+        await mac.SignIn();
+        var windows = NewComputer();
+        await windows.SignIn();
+
+        // More rows than one push or one page holds: 510 moved items, the deleted section, and the new one if there is no other.
+        mac.Wire.IsCut = true;
+        mac.Pass(TimeSpan.FromMinutes(1));
+        if (intoNewSection)
+        {
+            mac.Screen.Click("Delete the section Work");
+            mac.Screen.Type("Name of the new section for the items of Work", "Inbox");
+            mac.Screen.Click("Move the items of Work to the new section and delete Work");
+        }
+        else
+        {
+            mac.DeleteSection("Work", "Home");
+        }
+
+        // A moved item changes again later, and is still sent before the deletion.
+        mac.Pass(TimeSpan.FromMinutes(1));
+        mac.Check("Item 7");
+        mac.Wire.IsCut = false;
+
+        var requests = 0;
+        var computer = cutThePull ? windows : mac;
+        computer.Wire.Before = (path, _) => path == (cutThePull ? "/sync/pull" : "/sync/push") && Interlocked.Increment(ref requests) > 1
+            ? throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused")
+            : Task.FromResult<HttpResponseMessage?>(null);
+        if (cutThePull)
+        {
+            // Everything is on the server, and the second page does not arrive.
+            await mac.Syncs();
+            Assert.Equal(SyncStatus.Offline, await windows.TriesToSync());
+        }
+        else
+        {
+            // Only the first push is on the server, and the other computer gets all of it.
+            Assert.Equal(SyncStatus.Offline, await mac.TriesToSync());
+            await windows.Syncs();
+        }
+
+        // The first 500 rows are moves, and with them the new section. Work is still there with the items that have not moved yet.
+        var moved = intoNewSection ? 499 : 500;
+        Assert.Equal(new[] { $"Work 0/{510 - moved}", $"{target} 0/{moved}" }.Order(), windows.Screen.Sections.Order());
+        Assert.Empty(windows.Screen.SectionQuestions);
+
+        computer.Wire.Before = null;
+        await AllAgree(mac, windows);
+
+        Assert.Equal([$"{target} 1/510"], windows.Screen.Sections);
+        Assert.Empty(windows.Screen.SectionQuestions);
+        Assert.Empty(windows.Wire.Pushes);
+    }
+
     /// <summary>Two synced computers with Work (one item), Home (one item) and Errands (an item and one for every day).</summary>
     private async Task<(Computer Mac, Computer Windows)> ThreeSections()
     {

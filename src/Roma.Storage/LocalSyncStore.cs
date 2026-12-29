@@ -114,16 +114,19 @@ public sealed class LocalSyncStore(RomaDatabase database)
     });
 
     /// <summary>
-    /// The next rows to send, the oldest change first, or null when none wait. A row is sent whole,
-    /// so it does not matter what the server already has of it.
+    /// The next rows to send, or null when none wait: sections first, then the other rows with the oldest change first,
+    /// then deleted sections, as <see cref="SyncRow.Turn"/> says. A row is sent whole, so it does not matter what the
+    /// server already has of it.
     /// </summary>
     public PushBatch? NextPush(string accountId, int maxRows = PushRequest.MaxRows, int maxBytes = PushRequest.MaxBytes) => UseOwn(accountId, (context, _) =>
     {
         var waiting = SyncTable.All.Values
             .SelectMany(table => Load(context, table, ids: null))
             .Select(entry => (Row: Read(entry), IsRunning: entry.Entity is TimerRun { State: TimerRunState.Running }))
+            // A deleted section waits for every other row, also for one that changed after it, so it goes in the last push.
+            .OrderBy(r => r.Row.Turn)
             // Only one timer may run per account, so a stopped one has to arrive before the one started after it.
-            .OrderBy(r => r.IsRunning)
+            .ThenBy(r => r.IsRunning)
             .ThenBy(r => r.Row.Fields.Values.Max(f => f.ChangedAtUtc))
             .Select(r => r.Row);
         List<SyncRow> rows = [];
