@@ -262,6 +262,127 @@ public sealed class ClockAheadDayTests : TempDatabase
         Assert.Equal((600, TimerSetup.Countdown(30)), (item.LoggedSeconds, item.TimerSetup));
     }
 
+    /// <summary>The clock is 3 days ahead: 9:00 AM on the 25th and then on the 26th, both well after 4:00 AM.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_check_from_before_the_last_day_that_the_wrong_clock_showed_is_not_todays(bool isTakenOff)
+    {
+        var lead = TimeSpan.FromDays(3);
+        Clock.Advance(lead);
+        var stretch = AddEveryDay();
+        var call = AddOneOff();
+        if (isTakenOff)
+        {
+            List.RemoveRoutineItemFromDay(List.Today, stretch.Id);
+        }
+        else
+        {
+            List.SetDone(List.Today, ItemKind.Routine, stretch.Id, done: true);
+        }
+
+        List.SetDone(List.Today, ItemKind.OneOff, call.Id, done: true);
+        _store.Save();
+        Clock.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(["[ ] Stretch"], Shown(List.GetToday()));
+        AddOneOff("Something else");
+
+        Assert.True(Correct(lead));
+
+        var list = Stored;
+        Assert.Equal(Today.AddDays(1), list.Today);
+        // The one-off item was done, on whatever day, and does not come back as undone.
+        Assert.Equal(["[ ] Stretch", "[x] Call", "[ ] Something else"], Shown(list.GetToday()));
+        Assert.Equal(0, list.GetToday().Sections.Single().Items.Single(i => i.Id == stretch.Id).Streak!.DaysDone);
+        Assert.Equal(list.Today, list.OneOffItems.Single(i => i.Id == call.Id).DoneOn);
+        Assert.All(list.RoutineChecks, c => Assert.Equal((false, null, false), (c.IsDone, c.DoneAtUtc, c.IsRemoved)));
+    }
+
+    /// <summary>The clock is 3 days ahead: 9:00 AM on the 25th and then on the 26th, both well after 4:00 AM.</summary>
+    [Fact]
+    public void A_check_made_on_the_last_day_that_the_wrong_clock_showed_is_todays()
+    {
+        var lead = TimeSpan.FromDays(3);
+        Clock.Advance(lead);
+        var stretch = AddEveryDay();
+        AddEveryDay("Walk");
+        Clock.Advance(TimeSpan.FromDays(1));
+        List.SetDone(List.Today, ItemKind.Routine, stretch.Id, done: true);
+        _store.Save();
+
+        Assert.True(Correct(lead));
+
+        var list = Stored;
+        Assert.Equal(["[x] Stretch", "[ ] Walk"], Shown(list.GetToday()));
+        Assert.Equal(["[ ] Stretch", "[ ] Walk"], Shown(list.GetDay(Today.AddDays(4))));
+        Assert.Equal(1, list.GetToday().Sections.Single().Items.Single(i => i.Id == stretch.Id).Streak!.DaysDone);
+    }
+
+    /// <summary>The timer starts at 5:00 AM on the 23rd by the wrong clock, across 4:00 AM, and goes on at 9:10 AM on the 22nd.</summary>
+    [Theory]
+    [InlineData(ItemKind.OneOff, true)]
+    [InlineData(ItemKind.OneOff, false)]
+    [InlineData(ItemKind.Routine, true)]
+    [InlineData(ItemKind.Routine, false)]
+    public void A_paused_timer_of_a_moved_item_logs_its_time_on_today(ItemKind kind, bool finishes)
+    {
+        Clock.Advance(AcrossFourAm);
+        var id = kind == ItemKind.OneOff ? AddOneOff().Id : AddEveryDay().Id;
+        var engine = new TimerEngine(List, _store.DeviceId);
+        _store.Save(engine.Start(kind, id, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(10));
+        _store.Save(engine.Pause());
+        var paused = _store.LoadTimer()!;
+
+        Assert.True(Correct(AcrossFourAm));
+
+        var store = ChecklistStore.Load(Open());
+        // Nothing else of the timer has changed.
+        Assert.Equal(paused with { StartedAtUtc = UtcNow }, store.LoadTimer());
+        engine = new TimerEngine(store.Checklist, store.DeviceId, store.LoadTimer());
+        store.Save(engine.Resume());
+        Assert.Equal(TimeSpan.FromMinutes(20), engine.TimeLeft);
+        Clock.Advance(TimeSpan.FromMinutes(finishes ? 20 : 5));
+        store.Save(finishes ? engine.Tick() : engine.Stop());
+
+        var list = Stored;
+        var entry = Assert.Single(list.TimeEntries);
+        Assert.Equal((Today, finishes ? 1800 : 900, finishes), (entry.Day, entry.Seconds, entry.Finished));
+        var item = list.GetToday().Sections.Single().Items.Single();
+        Assert.Equal((finishes, finishes ? 1800 : 900), (item.IsDone, item.LoggedSeconds));
+        Assert.DoesNotContain(list.RoutineChecks, c => c.Day != Today);
+    }
+
+    /// <summary>A timer that was not paused: 5:00 AM on the 23rd by the wrong clock, across 4:00 AM.</summary>
+    [Fact]
+    public void A_running_timer_of_a_moved_item_belongs_to_today()
+    {
+        Clock.Advance(AcrossFourAm);
+        var call = AddOneOff();
+        _store.Save(new TimerEngine(List, _store.DeviceId).Start(ItemKind.OneOff, call.Id, TimerSetup.Countdown(30)));
+        var running = _store.LoadTimer()!;
+
+        Assert.True(Correct(AcrossFourAm));
+
+        Assert.Equal(running with { StartedAtUtc = UtcNow }, _store.LoadTimer());
+    }
+
+    /// <summary>The item was there before the clock went wrong, so its timer stays on the 23rd, like its logged time.</summary>
+    [Fact]
+    public void A_timer_of_an_older_item_keeps_the_day_of_the_wrong_clock()
+    {
+        var call = AddOneOff();
+        Clock.Advance(AcrossFourAm);
+        var engine = new TimerEngine(List, _store.DeviceId);
+        _store.Save(engine.Start(ItemKind.OneOff, call.Id, TimerSetup.Countdown(30)));
+        _store.Save(engine.Pause());
+        var paused = _store.LoadTimer();
+
+        Assert.True(Correct(AcrossFourAm));
+
+        Assert.Equal(paused, _store.LoadTimer());
+    }
+
     [Fact]
     public void A_moved_item_keeps_the_section_it_was_moved_to()
     {

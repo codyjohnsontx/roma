@@ -337,13 +337,19 @@ public sealed class LocalSyncStore(RomaDatabase database)
     /// Moves the items that this device made while its clock was ahead, and that are dated after today for that reason,
     /// to today: the day the clock shows now. It never moves one further back, because how far the clock was ahead is not stored.
     /// A moved item takes along what it carries for the days after today: its check, its logged time, and that it
-    /// was taken off a day or stopped. So nothing is checked on a day that has not come.
-    /// Checks and logged time on older items keep the day the wrong clock gave them.
+    /// was taken off a day or stopped. So nothing is checked on a day that has not come. Its unfinished timer counts as
+    /// started now, so the time and the check that are still to come from it go to today too.
+    /// An every-day item is checked today, or off today's list, only when it was so on the last day that the wrong clock
+    /// is known to have shown: the day of the latest change time that is ahead. A later day on which nothing at all was
+    /// changed left no change time, so it cannot be seen here, and then the check of the day before it is taken for today's.
+    /// Checks, logged time and timers of older items keep the day the wrong clock gave them.
     /// </summary>
     private void MoveToToday(RomaDbContext context, List<EntityEntry> waiting, DateTime now)
     {
         var days = new DayClock(database.Time);
         var today = days.DayAt(now);
+        // Read before anything moves, because a moved field gets the time it is now.
+        var lastShown = days.DayAt(waiting.SelectMany(ChangeTimesHere).Append(now).Max());
         HashSet<Guid> moved = [];
         foreach (var entry in waiting)
         {
@@ -376,17 +382,23 @@ public sealed class LocalSyncStore(RomaDatabase database)
             Set(entry, nameof(TimeEntry.Day), today);
         }
 
+        foreach (var entry in waiting.Where(e => e.Entity is TimerRun { State: TimerRunState.Running or TimerRunState.Paused } run
+            && moved.Contains(run.ItemId) && days.DayAt(run.StartedAtUtc) > today))
+        {
+            Set(entry, nameof(TimerRun.StartedAtUtc), now);
+        }
+
         var checks = waiting
             .Where(e => e.Entity is RoutineCheck check && moved.Contains(check.RoutineItemId) && IsDatedAhead(e, nameof(RoutineCheck.Day)))
             .GroupBy(e => ((RoutineCheck)e.Entity).RoutineItemId)
             .ToList();
         foreach (var ofItem in checks)
         {
-            // A check's id is made from its day, so it cannot change days. Today's check takes what the last one says,
-            // which is what the person last saw. The others are emptied and not deleted: a deleted row stays deleted,
-            // and then nobody could check the item on that day.
-            var last = (RoutineCheck)ofItem.MaxBy(e => ((RoutineCheck)e.Entity).Day)!.Entity;
-            var (isDone, isRemoved) = (last.IsDone, last.IsRemoved);
+            // A check's id is made from its day, so it cannot change days. Today's check takes what the one of the last
+            // shown day says. All of them are emptied and not deleted: a deleted row stays deleted, and then nobody
+            // could check the item on that day.
+            var last = ofItem.Select(e => (RoutineCheck)e.Entity).SingleOrDefault(c => c.Day == lastShown);
+            var (isDone, isRemoved) = (last?.IsDone == true, last?.IsRemoved == true);
             foreach (var entry in ofItem)
             {
                 Set(entry, nameof(RoutineCheck.IsDone), false);
@@ -398,6 +410,12 @@ public sealed class LocalSyncStore(RomaDatabase database)
             {
                 PutCheck(context, ofItem.Key, today, isDone, isRemoved, now);
             }
+        }
+
+        IEnumerable<DateTime> ChangeTimesHere(EntityEntry entry)
+        {
+            var devices = Get<Dictionary<string, Guid>>(entry, LocalColumns.FieldDevices);
+            return Get<Dictionary<string, DateTime>>(entry, SyncColumns.FieldClock).Where(f => devices[f.Key] == database.DeviceId).Select(f => f.Value);
         }
 
         // The day was the clock's own today when the row was made, and it was made here: its change time is ahead, by

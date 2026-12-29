@@ -491,6 +491,7 @@ public sealed class Syncer : ObservableObject
                         break;
                     case SyncErrors.ClockAhead when !hasRestamped && await Task.Run(() => _store.RestampFromFuture(accountId), cancel):
                         hasRestamped = true;
+                        ShowPulled();
                         break;
                     case SyncErrors.ClockAhead:
                         return SyncStatus.WrongClock;
