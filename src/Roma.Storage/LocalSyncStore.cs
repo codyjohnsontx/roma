@@ -341,9 +341,10 @@ public sealed class LocalSyncStore(RomaDatabase database)
     /// started now, so the time and the check that are still to come from it go to today too. A timer that was stopped or
     /// finished after the clock was corrected, but before this ran, gave its time and its check the wrong day at the right
     /// time. They move as well, so what a moved item takes along is told by its day alone and not by its change time.
-    /// Apart from a check by such a timer, an every-day item is checked today, or off today's list, only when it was so on the last day that the wrong clock
-    /// is known to have shown: the day of the latest change time that is ahead. A later day on which nothing at all was
-    /// changed left no change time, so it cannot be seen here, and then the check of the day before it is taken for today's.
+    /// Apart from a check by such a timer, an every-day item is checked today, or off today's list, only when it was so on
+    /// the last day that the wrong clock is known to have shown: the day of the latest change time that is ahead. A later
+    /// day on which nothing at all was changed left no change time, so it cannot be seen here, and then the check of the
+    /// day before it is taken for today's.
     /// Checks, logged time and timers of older items keep the day the wrong clock gave them.
     /// </summary>
     private void MoveToToday(RomaDbContext context, List<EntityEntry> waiting, DateTime now)
