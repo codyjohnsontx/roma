@@ -353,6 +353,76 @@ public sealed class ClockAheadDayTests : TempDatabase
         Assert.DoesNotContain(list.RoutineChecks, c => c.Day != Today);
     }
 
+    /// <summary>
+    /// The timer starts at 5:00 AM on the 23rd by the wrong clock, across 4:00 AM. The clock is set right, and the person
+    /// uses the timer from 9:10 AM on the 22nd, all before the app has synced and moved the item.
+    /// </summary>
+    [Theory]
+    [InlineData(ItemKind.OneOff, true)]
+    [InlineData(ItemKind.OneOff, false)]
+    [InlineData(ItemKind.Routine, true)]
+    [InlineData(ItemKind.Routine, false)]
+    public void A_timer_used_after_the_correction_and_before_the_sync_logs_its_time_on_today(ItemKind kind, bool finishes)
+    {
+        Clock.Advance(AcrossFourAm);
+        var id = kind == ItemKind.OneOff ? AddOneOff().Id : AddEveryDay().Id;
+        var engine = new TimerEngine(List, _store.DeviceId);
+        _store.Save(engine.Start(kind, id, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(10));
+        _store.Save(engine.Pause());
+        Clock.Advance(-AcrossFourAm);
+
+        FinishOrStop(engine, finishes);
+        Assert.True(_store.Sync.RestampFromFuture(Ana));
+
+        var list = Stored;
+        var entry = Assert.Single(list.TimeEntries);
+        Assert.Equal((Today, finishes ? 1800 : 600), (entry.Day, entry.Seconds));
+        var item = list.GetToday().Sections.Single().Items.Single();
+        Assert.Equal((finishes, finishes ? 1800 : 600), (item.IsDone, item.LoggedSeconds));
+        Assert.DoesNotContain(list.RoutineChecks, c => c.Day != Today && c.IsDone);
+    }
+
+    /// <summary>
+    /// The clock is 3 days ahead: 9:00 AM on the 25th and then on the 26th, both well after 4:00 AM. The timer is of the
+    /// 25th, and the 26th is the last day shown. It finishes on the 23rd, once the clock is right and before the sync.
+    /// </summary>
+    [Fact]
+    public void A_timer_of_an_earlier_shown_day_that_finishes_after_the_correction_checks_its_item_today()
+    {
+        var lead = TimeSpan.FromDays(3);
+        Clock.Advance(lead);
+        var stretch = AddEveryDay();
+        var engine = new TimerEngine(List, _store.DeviceId);
+        _store.Save(engine.Start(ItemKind.Routine, stretch.Id, TimerSetup.Countdown(30)));
+        Clock.Advance(TimeSpan.FromMinutes(10));
+        _store.Save(engine.Pause());
+        Clock.Advance(TimeSpan.FromDays(1));
+        AddOneOff();
+        Clock.Advance(-lead);
+
+        FinishOrStop(engine, finishes: true);
+        Assert.True(_store.Sync.RestampFromFuture(Ana));
+
+        var list = Stored;
+        Assert.Equal(["[x] Stretch", "[ ] Call"], Shown(list.GetToday()));
+        Assert.Equal(list.Today, Assert.Single(list.RoutineChecks, c => c.IsDone).Day);
+        Assert.Equal(list.Today, Assert.Single(list.TimeEntries).Day);
+    }
+
+    /// <summary>Goes on with a paused timer that has 20 minutes left until it finishes, or stops it as it is.</summary>
+    private void FinishOrStop(TimerEngine engine, bool finishes)
+    {
+        if (finishes)
+        {
+            _store.Save(engine.Resume());
+            Clock.Advance(TimeSpan.FromMinutes(20));
+        }
+
+        _store.Save(finishes ? engine.Tick() : engine.Stop());
+        Assert.Null(engine.Current);
+    }
+
     /// <summary>A timer that was not paused: 5:00 AM on the 23rd by the wrong clock, across 4:00 AM.</summary>
     [Fact]
     public void A_running_timer_of_a_moved_item_belongs_to_today()

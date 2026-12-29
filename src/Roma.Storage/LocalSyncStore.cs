@@ -338,8 +338,10 @@ public sealed class LocalSyncStore(RomaDatabase database)
     /// to today: the day the clock shows now. It never moves one further back, because how far the clock was ahead is not stored.
     /// A moved item takes along what it carries for the days after today: its check, its logged time, and that it
     /// was taken off a day or stopped. So nothing is checked on a day that has not come. Its unfinished timer counts as
-    /// started now, so the time and the check that are still to come from it go to today too.
-    /// An every-day item is checked today, or off today's list, only when it was so on the last day that the wrong clock
+    /// started now, so the time and the check that are still to come from it go to today too. A timer that was stopped or
+    /// finished after the clock was corrected, but before this ran, gave its time and its check the wrong day at the right
+    /// time. They move as well, so what a moved item takes along is told by its day alone and not by its change time.
+    /// Apart from a check by such a timer, an every-day item is checked today, or off today's list, only when it was so on the last day that the wrong clock
     /// is known to have shown: the day of the latest change time that is ahead. A later day on which nothing at all was
     /// changed left no change time, so it cannot be seen here, and then the check of the day before it is taken for today's.
     /// Checks, logged time and timers of older items keep the day the wrong clock gave them.
@@ -377,7 +379,7 @@ public sealed class LocalSyncStore(RomaDatabase database)
             }
         }
 
-        foreach (var entry in waiting.Where(e => e.Entity is TimeEntry time && moved.Contains(time.ItemId) && IsDatedAhead(e, nameof(TimeEntry.Day))))
+        foreach (var entry in waiting.Where(e => e.Entity is TimeEntry time && moved.Contains(time.ItemId) && time.Day > today))
         {
             Set(entry, nameof(TimeEntry.Day), today);
         }
@@ -389,16 +391,18 @@ public sealed class LocalSyncStore(RomaDatabase database)
         }
 
         var checks = waiting
-            .Where(e => e.Entity is RoutineCheck check && moved.Contains(check.RoutineItemId) && IsDatedAhead(e, nameof(RoutineCheck.Day)))
+            .Where(e => e.Entity is RoutineCheck check && moved.Contains(check.RoutineItemId) && check.Day > today
+                && Get<Dictionary<string, Guid>>(e, LocalColumns.FieldDevices)[nameof(RoutineCheck.Day)] == database.DeviceId)
             .GroupBy(e => ((RoutineCheck)e.Entity).RoutineItemId)
             .ToList();
         foreach (var ofItem in checks)
         {
             // A check's id is made from its day, so it cannot change days. Today's check takes what the one of the last
-            // shown day says. All of them are emptied and not deleted: a deleted row stays deleted, and then nobody
-            // could check the item on that day.
-            var last = ofItem.Select(e => (RoutineCheck)e.Entity).SingleOrDefault(c => c.Day == lastShown);
-            var (isDone, isRemoved) = (last?.IsDone == true, last?.IsRemoved == true);
+            // shown day says, or one that a timer made after the clock was corrected. All of them are emptied and not
+            // deleted: a deleted row stays deleted, and then nobody could check the item on that day.
+            var ofDays = ofItem.Select(e => (RoutineCheck)e.Entity).ToList();
+            var isDone = ofDays.Any(c => c.IsDone && (c.Day == lastShown || c.DoneAtUtc <= now));
+            var isRemoved = ofDays.Any(c => c.IsRemoved && c.Day == lastShown);
             foreach (var entry in ofItem)
             {
                 Set(entry, nameof(RoutineCheck.IsDone), false);
