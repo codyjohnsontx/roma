@@ -4,7 +4,8 @@ namespace Roma.Core.Timers;
 
 /// <summary>
 /// The time logged for one focus segment: a countdown, a focus round, or the part before a stop.
-/// Entries are only ever added, never changed.
+/// Entries are only ever added, never changed. The one exception is the day of an entry that no other computer has yet:
+/// it moves to today with its item when a clock that was ahead had dated both after today.
 /// </summary>
 public sealed record TimeEntry
 {

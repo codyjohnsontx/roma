@@ -1,0 +1,248 @@
+using Avalonia.Headless.XUnit;
+using Roma.App.Sync;
+using Roma.Core.Days;
+using Roma.Core.Timers;
+using Xunit;
+
+namespace Roma.Sync.Tests;
+
+/// <summary>
+/// Items made on a computer whose clock was ahead, once the clock is right again. The Mac has the wrong clock.
+/// <para>
+/// Which side of 4:00 AM. A day starts at 4:00 AM, and every test computer starts between 12:00 and 1:00 PM in its
+/// own zone (<see cref="Computer"/>), whatever the hour the tests run at. So a clock that is 17 hours ahead shows
+/// 5:00 to 6:00 AM of the next day, across 4:00 AM, and one that is 2 hours ahead shows 2:00 to 3:00 PM of the same day.
+/// </para>
+/// </summary>
+public sealed class ClockAheadDayTests : SyncTest
+{
+    private static readonly TimeSpan AcrossFourAm = TimeSpan.FromHours(17);
+    private static readonly TimeSpan SameSideOfFourAm = TimeSpan.FromHours(2);
+
+    [AvaloniaFact]
+    public async Task Items_added_while_the_clock_was_ahead_across_4_AM_are_on_todays_list_on_both_computers()
+    {
+        var (mac, windows) = await TwoComputers();
+        var (today, date) = (Today(windows), mac.Screen.Date);
+        mac.Pass(AcrossFourAm);
+        Assert.Equal(today.AddDays(1), Today(mac));
+        mac.AddItem("Work", "Call the bank");
+        mac.AddItem("Work", "Stretch", everyDay: true);
+        Assert.Equal(today.AddDays(1), Days(mac).Distinct().Single());
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+        await windows.Syncs();
+        Assert.Empty(windows.Screen.Items("Work"));
+
+        mac.Clock.Advance(-AcrossFourAm);
+        await AllAgree(mac, windows);
+
+        Assert.Equal(date, mac.Screen.Date);
+        Assert.Equal(["[ ] Call the bank", "[ ] Stretch | every day"], mac.Screen.Items("Work"));
+        Assert.Equal(mac.Screen.Items("Work"), windows.Screen.Items("Work"));
+        Assert.Equal([today, today], Days(mac));
+        Assert.Equal([today, today], Days(windows));
+        Assert.False(mac.Sync.HasNotice);
+    }
+
+    [AvaloniaFact]
+    public async Task An_item_dated_later_on_purpose_stays_on_its_day()
+    {
+        var (mac, windows) = await TwoComputers();
+        var nextWeek = Today(windows).AddDays(7);
+        // No screen can date an item later yet. The rows are written the way a later version would write them:
+        // one with the right clock, and one while the clock is ahead, for a day later than the day that clock shows.
+        mac.AddItem("Work", "Renew passport");
+        mac.Sql($"UPDATE OneOffItem SET Day = '{nextWeek:yyyy-MM-dd}'");
+        mac.Start();
+        mac.Pass(AcrossFourAm);
+        mac.AddItem("Work", "Water the plants", everyDay: true);
+        mac.Sql($"UPDATE RoutineItem SET StartsOn = '{nextWeek:yyyy-MM-dd}'");
+        mac.Start();
+        mac.AddItem("Work", "Call the bank");
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+
+        mac.Clock.Advance(-AcrossFourAm);
+        await AllAgree(mac, windows);
+
+        Assert.Equal(["[ ] Call the bank"], windows.Screen.Items("Work"));
+        Assert.Equal([Today(windows), nextWeek, nextWeek], Days(windows));
+        // Their day comes, and they are on both lists.
+        mac.Pass(TimeSpan.FromDays(7));
+        windows.Pass(TimeSpan.FromDays(7));
+        Assert.Equal(3, windows.Screen.Items("Work").Count);
+        Assert.Equal(mac.Screen.Items("Work"), windows.Screen.Items("Work"));
+    }
+
+    [AvaloniaFact]
+    public async Task A_clock_ahead_on_the_same_side_of_4_AM_changes_no_day()
+    {
+        var (mac, windows) = await TwoComputers();
+        var today = Today(windows);
+        mac.Pass(SameSideOfFourAm);
+        Assert.Equal(today, Today(mac));
+        mac.AddItem("Work", "Call the bank");
+        mac.AddItem("Work", "Stretch", everyDay: true);
+        mac.Check("Call the bank");
+        mac.Check("Stretch");
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+        var (days, checks) = (Days(mac), Checks(mac));
+
+        mac.Clock.Advance(-SameSideOfFourAm);
+        await AllAgree(mac, windows);
+
+        Assert.Equal([today, today], days);
+        Assert.Equal(days, Days(mac));
+        Assert.Equal(checks, Checks(mac));
+        Assert.Equal(["[x] Call the bank", "[x] Stretch | every day"], windows.Screen.Items("Work"));
+    }
+
+    [AvaloniaFact]
+    public async Task Items_from_a_clock_that_was_days_ahead_come_to_today()
+    {
+        var (mac, windows) = await TwoComputers();
+        var today = Today(windows);
+        var lead = TimeSpan.FromDays(3);
+        mac.Pass(lead);
+        Assert.Equal(today.AddDays(3), Today(mac));
+        mac.AddItem("Work", "Call the bank");
+        mac.AddItem("Work", "Stretch", everyDay: true);
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+
+        mac.Clock.Advance(-lead);
+        await AllAgree(mac, windows);
+
+        Assert.Equal(["[ ] Call the bank", "[ ] Stretch | every day"], windows.Screen.Items("Work"));
+        Assert.Equal([today, today], Days(windows));
+    }
+
+    [AvaloniaFact]
+    public async Task Syncing_again_after_the_correction_changes_nothing_more()
+    {
+        var (mac, windows) = await TwoComputers();
+        mac.Pass(AcrossFourAm);
+        mac.AddItem("Work", "Call the bank");
+        mac.AddItem("Work", "Stretch", everyDay: true);
+        mac.Check("Stretch");
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+        mac.Clock.Advance(-AcrossFourAm);
+        await AllAgree(mac, windows);
+        var (rows, version, pushes) = (mac.Rows(), mac.Since, mac.Wire.Pushes.Count() + windows.Wire.Pushes.Count());
+
+        mac.Pass(TimeSpan.FromMinutes(10));
+        windows.Pass(TimeSpan.FromMinutes(10));
+        await AllAgree(mac, windows);
+        Assert.Equal(pushes, mac.Wire.Pushes.Count() + windows.Wire.Pushes.Count());
+        // After a restart too.
+        mac.Start();
+        await AllAgree(mac, windows);
+
+        Assert.Empty(mac.Wire.Pushes);
+        Assert.Equal(rows, mac.Rows());
+        Assert.Equal(version, mac.Since);
+    }
+
+    [AvaloniaFact]
+    public async Task A_computer_that_received_nothing_in_between_ends_up_the_same()
+    {
+        var (mac, windows) = await TwoComputers();
+        var today = Today(windows);
+        // Windows is offline from before the clock goes wrong until after it is right again.
+        windows.Wire.IsCut = true;
+        mac.Pass(AcrossFourAm);
+        mac.AddItem("Work", "Call the bank");
+        mac.AddItem("Work", "Stretch", everyDay: true);
+        mac.Check("Stretch");
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+        mac.Clock.Advance(-AcrossFourAm);
+        await mac.Syncs();
+        await mac.Syncs();
+
+        windows.Wire.IsCut = false;
+        // And one that is new to the account.
+        var linux = NewComputer();
+        linux.Clock.Now = windows.Clock.Now;
+        await linux.SignIn();
+        await AllAgree(mac, windows, linux);
+
+        Assert.Equal(["[ ] Call the bank", "[x] Stretch | every day"], windows.Screen.Items("Work"));
+        Assert.Equal(windows.Screen.Items("Work"), linux.Screen.Items("Work"));
+        Assert.Equal([today, today], Days(linux));
+    }
+
+    [AvaloniaFact]
+    public async Task A_moved_item_that_was_checked_is_checked_today_and_not_on_the_day_that_has_not_come()
+    {
+        var (mac, windows) = await TwoComputers();
+        var today = Today(windows);
+        mac.Pass(AcrossFourAm);
+        mac.AddItem("Work", "Call the bank");
+        mac.AddItem("Work", "Stretch", everyDay: true);
+        mac.AddItem("Work", "Walk", everyDay: true);
+        mac.Check("Call the bank");
+        mac.Check("Stretch");
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+
+        mac.Clock.Advance(-AcrossFourAm);
+        await AllAgree(mac, windows);
+
+        Assert.Equal(["[x] Call the bank", "[x] Stretch | every day", "[ ] Walk | every day"], windows.Screen.Items("Work"));
+        Assert.Equal("1 of 7 days", windows.Screen.Streak("Stretch"));
+        Assert.Equal([$"{today:yyyy-MM-dd} done", $"{today.AddDays(1):yyyy-MM-dd} open"], Checks(windows));
+
+        // The next day comes: the item that was done is gone, and the every-day item is fresh on both.
+        mac.Pass(TimeSpan.FromDays(1));
+        windows.Pass(TimeSpan.FromDays(1));
+        await AllAgree(mac, windows);
+        Assert.Equal(["[ ] Stretch | every day", "[ ] Walk | every day"], windows.Screen.Items("Work"));
+        // It can be checked on that day like any other. The server keeps the real time and would refuse a change
+        // from these clocks, so this one stays on the computer.
+        windows.Check("Stretch");
+        Assert.Equal(["[x] Stretch | every day", "[ ] Walk | every day"], windows.Screen.Items("Work"));
+        Assert.Equal("2 of 7 days", windows.Screen.Streak("Stretch"));
+    }
+
+    [AvaloniaFact]
+    public async Task A_moved_item_keeps_its_timer_time_and_the_section_it_was_moved_to()
+    {
+        var (mac, windows) = await TwoComputers();
+        var today = Today(windows);
+        mac.Pass(AcrossFourAm);
+        mac.AddItem("Work", "Write report");
+        // A timer that runs to its end checks its item off, for the day it was started on.
+        mac.StartTimer("Write report", minutes: 3);
+        mac.Pass(TimeSpan.FromMinutes(3));
+        Assert.Equal(["[x] Write report"], mac.Screen.Items("Work"));
+        mac.AddSection("Home");
+        mac.DeleteSection("Work", moveItemsTo: "Home");
+        Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
+
+        mac.Clock.Advance(-AcrossFourAm);
+        await AllAgree(mac, windows);
+
+        Assert.Equal(["Home 1/1"], windows.Screen.Sections);
+        Assert.Equal(["[x] Write report"], windows.Screen.Items("Home"));
+        var entry = Assert.Single(windows.TimeEntries());
+        Assert.Equal((today, 180), (entry.Day, entry.Seconds));
+        Assert.Equal(TimerRunState.Finished, Assert.Single(windows.Timers()).State);
+        // The time is on today's list and not on tomorrow's.
+        mac.Pass(TimeSpan.FromDays(1));
+        mac.Screen.Click("Past days");
+        Assert.EndsWith("1 of 1 done · 3m logged", mac.Screen.PastDays[0]);
+    }
+
+    private static DateOnly Today(Computer computer) => new DayClock(computer.Clock).Today;
+
+    /// <summary>The stored day of every item, one-off items first.</summary>
+    private static List<DateOnly> Days(Computer computer)
+    {
+        using var context = computer.Database.CreateContext();
+        return [.. context.OneOffItems.AsEnumerable().Select(i => i.Day).Order(), .. context.RoutineItems.AsEnumerable().Select(i => i.StartsOn).Order()];
+    }
+
+    /// <summary>The stored checks of the every-day items, by day.</summary>
+    private static List<string> Checks(Computer computer)
+    {
+        using var context = computer.Database.CreateContext();
+        return [.. context.RoutineChecks.AsEnumerable().OrderBy(c => c.Day).Select(c => $"{c.Day:yyyy-MM-dd} {(c.IsDone ? "done" : "open")}")];
+    }
+}

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Roma.Core.Days;
 using Roma.Core.Sync;
 using Roma.Core.Timers;
 using Roma.Data;
@@ -159,13 +160,17 @@ public sealed class LocalSyncStore(RomaDatabase database)
     /// <summary>
     /// Gives the waiting changes of this device that are stamped later than now the current time, and pulls everything again:
     /// a change from elsewhere that lost to the wrong time here may be the later one now, and the server does not send it twice.
+    /// In the same save, the items that the wrong clock dated after today move to today, as <see cref="MoveToToday"/> says.
     /// Returns false when there are none, and then a clock that is ahead has not been corrected yet.
     /// </summary>
     public bool RestampFromFuture(string accountId) => UseOwn(accountId, (context, account) =>
     {
         var now = database.Time.GetUtcNow().UtcDateTime;
+        var waiting = SyncTable.All.Values.SelectMany(table => Load(context, table, ids: null)).ToList();
+        // First, while the change times still tell which clock dated an item.
+        MoveToToday(context, waiting, now);
         var isAny = false;
-        foreach (var entry in SyncTable.All.Values.SelectMany(table => Load(context, table, ids: null)))
+        foreach (var entry in waiting)
         {
             var devices = Get<Dictionary<string, Guid>>(entry, LocalColumns.FieldDevices);
             var clock = Get<Dictionary<string, DateTime>>(entry, SyncColumns.FieldClock);
@@ -326,6 +331,130 @@ public sealed class LocalSyncStore(RomaDatabase database)
         var rows = context.Set<T>().IgnoreQueryFilters();
         var deviceId = database.DeviceId;
         return table.OneWriter ? rows.Where(r => EF.Property<Guid>(r, SyncColumns.DeviceId) == deviceId) : rows;
+    }
+
+    /// <summary>
+    /// Moves the items that this device made while its clock was ahead, and that are dated after today for that reason,
+    /// to today: the day the clock shows now. It never moves one further back, because how far the clock was ahead is not stored.
+    /// A moved item takes along what it carries for the days after today: its check, its logged time, and that it
+    /// was taken off a day or stopped. So nothing is checked on a day that has not come.
+    /// Checks and logged time on older items keep the day the wrong clock gave them.
+    /// </summary>
+    private void MoveToToday(RomaDbContext context, List<EntityEntry> waiting, DateTime now)
+    {
+        var days = new DayClock(database.Time);
+        var today = days.DayAt(now);
+        HashSet<Guid> moved = [];
+        foreach (var entry in waiting)
+        {
+            switch (entry.Entity)
+            {
+                case OneOffItem item when IsDatedAhead(entry, nameof(OneOffItem.Day)):
+                    moved.Add(item.Id);
+                    Set(entry, nameof(OneOffItem.Day), today);
+                    if (item.DoneOn > today)
+                    {
+                        Set(entry, nameof(OneOffItem.DoneOn), today);
+                    }
+
+                    break;
+                case RoutineItem item when IsDatedAhead(entry, nameof(RoutineItem.StartsOn)):
+                    moved.Add(item.Id);
+                    Set(entry, nameof(RoutineItem.StartsOn), today);
+                    // Stopped on a day after today. It was last on the list the day before, so it stays stopped.
+                    if (item.EndsOn >= today)
+                    {
+                        Set(entry, nameof(RoutineItem.EndsOn), today.AddDays(-1));
+                    }
+
+                    break;
+            }
+        }
+
+        foreach (var entry in waiting.Where(e => e.Entity is TimeEntry time && moved.Contains(time.ItemId) && IsDatedAhead(e, nameof(TimeEntry.Day))))
+        {
+            Set(entry, nameof(TimeEntry.Day), today);
+        }
+
+        var checks = waiting
+            .Where(e => e.Entity is RoutineCheck check && moved.Contains(check.RoutineItemId) && IsDatedAhead(e, nameof(RoutineCheck.Day)))
+            .GroupBy(e => ((RoutineCheck)e.Entity).RoutineItemId)
+            .ToList();
+        foreach (var ofItem in checks)
+        {
+            // A check's id is made from its day, so it cannot change days. Today's check takes what the last one says,
+            // which is what the person last saw. The others are emptied and not deleted: a deleted row stays deleted,
+            // and then nobody could check the item on that day.
+            var last = (RoutineCheck)ofItem.MaxBy(e => ((RoutineCheck)e.Entity).Day)!.Entity;
+            var (isDone, isRemoved) = (last.IsDone, last.IsRemoved);
+            foreach (var entry in ofItem)
+            {
+                Set(entry, nameof(RoutineCheck.IsDone), false);
+                Set(entry, nameof(RoutineCheck.DoneAtUtc), null);
+                Set(entry, nameof(RoutineCheck.IsRemoved), false);
+            }
+
+            if (isDone || isRemoved)
+            {
+                PutCheck(context, ofItem.Key, today, isDone, isRemoved, now);
+            }
+        }
+
+        // The day was the clock's own today when the row was made, and it was made here: its change time is ahead, by
+        // more than the server lets through, so the server has refused every push with the row and has nothing of it.
+        // A row dated later on purpose has a change time that is not ahead, or a day after the one its change time falls on.
+        bool IsDatedAhead(EntityEntry entry, string field) =>
+            Get<Dictionary<string, Guid>>(entry, LocalColumns.FieldDevices)[field] == database.DeviceId
+            && Get<Dictionary<string, DateTime>>(entry, SyncColumns.FieldClock)[field] is var changedAt
+            && changedAt > now + PushRequest.MaxClockLead
+            && Get<DateOnly>(entry, field) is var day
+            && day > today
+            && day <= days.DayAt(changedAt);
+
+        void Set(EntityEntry entry, string field, object? value) => Change(entry, field, value, now);
+    }
+
+    /// <summary>Checks a routine item on a day, or takes it off that day, as a change made here now.</summary>
+    private void PutCheck(RomaDbContext context, Guid routineItemId, DateOnly day, bool isDone, bool isRemoved, DateTime now)
+    {
+        var table = SyncTable.All[nameof(RoutineCheck)];
+        var id = RoutineCheck.IdFor(routineItemId, day);
+        var entry = Load(context, table, [id]).SingleOrDefault();
+        if (entry is null)
+        {
+            var check = new RoutineCheck { Id = id, RoutineItemId = routineItemId, Day = day };
+            string[] fields = [nameof(RoutineCheck.RoutineItemId), nameof(RoutineCheck.Day)];
+            var device = database.DeviceId;
+            entry = Write(context, null, SyncRow.From(check, id, isDeleted: false, fields.ToDictionary(f => f, _ => now), fields.ToDictionary(f => f, _ => device)));
+        }
+
+        if (isDone)
+        {
+            Change(entry, nameof(RoutineCheck.IsDone), true, now);
+            Change(entry, nameof(RoutineCheck.DoneAtUtc), now, now);
+        }
+
+        if (isRemoved)
+        {
+            Change(entry, nameof(RoutineCheck.IsRemoved), true, now);
+        }
+
+        entry.Property(LocalColumns.SendState).CurrentValue = SendState.Waiting;
+    }
+
+    /// <summary>Gives a field another value as a change that this device makes now. Does nothing when it has the value already.</summary>
+    private void Change(EntityEntry entry, string field, object? value, DateTime now)
+    {
+        if (Equals(entry.Property(field).CurrentValue, value))
+        {
+            return;
+        }
+
+        entry.Property(field).CurrentValue = value;
+        entry.Property(SyncColumns.FieldClock).CurrentValue =
+            new Dictionary<string, DateTime>(Get<Dictionary<string, DateTime>>(entry, SyncColumns.FieldClock)) { [field] = now };
+        entry.Property(LocalColumns.FieldDevices).CurrentValue =
+            new Dictionary<string, Guid>(Get<Dictionary<string, Guid>>(entry, LocalColumns.FieldDevices)) { [field] = database.DeviceId };
     }
 
     private static T Get<T>(EntityEntry entry, string property) => (T)entry.Property(property).CurrentValue!;
