@@ -51,27 +51,6 @@ public class SyncVersionTests : SyncTest
         SameRows(laptop, desktop);
     }
 
-    [Fact]
-    public async Task A_deleted_section_that_another_device_changes_keeps_its_version_after_the_other_rows_of_that_push()
-    {
-        var (laptop, desktop, reader) = (await SignIn(), await SignIn(), await SignIn());
-        var work = laptop.NewSection("Work");
-        var item = laptop.NewItem("Call");
-        await laptop.PushAll();
-        await desktop.Pull();
-        await laptop.Push(
-            laptop.Change("OneOffItem", item.Id, Start.AddMinutes(1), ("SectionId", Guid.NewGuid())),
-            laptop.Change("Section", work.Id, Start.AddMinutes(1), ("IsDeleted", true)));
-
-        // The desktop has not heard of that. It renames the section and the item, and sends the section first.
-        await desktop.Push(
-            desktop.Change("Section", work.Id, Start.AddMinutes(2), ("Name", "Office")),
-            desktop.Change("OneOffItem", item.Id, Start.AddMinutes(2), ("Title", "Call back")));
-
-        Assert.Equal([item.Id, work.Id], (await reader.Pull()).Select(r => r.Id));
-        Assert.True(reader.Rows[work.Id].IsDeleted);
-    }
-
     [Theory]
     [InlineData("", HttpStatusCode.BadRequest, SyncErrors.Malformed)]
     [InlineData("?since=", HttpStatusCode.BadRequest, SyncErrors.Malformed)]

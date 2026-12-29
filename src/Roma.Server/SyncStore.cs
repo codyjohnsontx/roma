@@ -52,12 +52,8 @@ public sealed class SyncStore(ServerDbContext database, Accounts accounts, TimeP
         }
 
         // The versions go to sections first and to deleted sections last, as SyncRow.Turn says, in whatever order the
-        // device sent them, and between those table by table. A section that is stored as deleted is a deleted one here,
-        // also when the device that sends it has not heard of that.
-        var inTurn = tables.SelectMany(table => table)
-            .OrderBy(r => r.Turn < 0 && stored.TryGetValue((r.Table, r.Id), out var section) && Get<bool>(section, SyncColumns.IsDeleted) ? 1 : r.Turn)
-            .ToList();
-        foreach (var row in inTurn)
+        // device sent them, and between those table by table.
+        foreach (var row in tables.SelectMany(table => table).OrderBy(r => r.Turn))
         {
             var entry = stored.GetValueOrDefault((row.Table, row.Id));
             var before = entry is null ? null : Read(entry);
