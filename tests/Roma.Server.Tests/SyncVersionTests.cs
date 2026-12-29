@@ -30,6 +30,28 @@ public class SyncVersionTests : SyncTest
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_push_gives_a_section_its_version_before_the_other_rows_and_a_deleted_section_after_them(bool deletionSentFirst)
+    {
+        var (laptop, desktop) = (await SignIn(), await SignIn());
+        var work = laptop.NewSection("Work");
+        var items = new[] { laptop.NewItem("Call"), laptop.NewItem("Write") };
+        await laptop.PushAll();
+
+        // One save on the laptop: a new section takes the items, and Work is deleted.
+        var at = Start.AddMinutes(1);
+        var inbox = laptop.Change("Section", Guid.NewGuid(), at, ("Name", "Inbox"), ("SortOrder", 0));
+        var moves = items.Select(i => laptop.Change("OneOffItem", i.Id, at, ("SectionId", inbox.Id))).ToArray();
+        var deletion = laptop.Change("Section", work.Id, at, ("IsDeleted", true));
+        // An app from before this order sends the deletion first. The versions are the same either way.
+        await laptop.Push(deletionSentFirst ? [deletion, inbox, .. moves] : [inbox, .. moves, deletion]);
+
+        Assert.Equal([inbox.Id, items[0].Id, items[1].Id, work.Id], (await desktop.Pull()).Select(r => r.Id));
+        SameRows(laptop, desktop);
+    }
+
+    [Theory]
     [InlineData("", HttpStatusCode.BadRequest, SyncErrors.Malformed)]
     [InlineData("?since=", HttpStatusCode.BadRequest, SyncErrors.Malformed)]
     [InlineData("?since=-1", HttpStatusCode.BadRequest, SyncErrors.Malformed)]

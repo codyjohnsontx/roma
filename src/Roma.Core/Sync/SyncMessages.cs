@@ -7,7 +7,7 @@ namespace Roma.Core.Sync;
 /// it again changes nothing. A row holds at least the fields that changed, and all of them if the server may not have it.
 /// </summary>
 /// <param name="DeviceId">The device that sends the push.</param>
-/// <param name="Rows">At most <see cref="MaxRows"/>, in the order they were changed.</param>
+/// <param name="Rows">At most <see cref="MaxRows"/>, in the order they were changed, with sections before them and deleted sections after them.</param>
 public sealed record PushRequest(Guid DeviceId, IReadOnlyList<RowMessage> Rows)
 {
     public const int MaxRows = 500;

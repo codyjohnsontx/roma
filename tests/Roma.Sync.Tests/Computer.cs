@@ -22,6 +22,15 @@ namespace Roma.Sync.Tests;
 /// </summary>
 internal sealed class Computer : IDisposable
 {
+    /// <summary>
+    /// The time zone of every computer: the one, a whole number of hours from UTC, in which it was between 12:00 and 13:00
+    /// when the tests started. The clocks start at the real time, and a day starts at 4:00 AM. In a fixed zone a test
+    /// that moves a clock by an hour or two would cross 4:00 AM at some hours of the real day and land on another day.
+    /// From noon no test comes near it, whatever the hour it runs at. The local date is the same as the date in UTC.
+    /// </summary>
+    private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone(
+        "Test-noon", TimeSpan.FromHours(12 - DateTimeOffset.UtcNow.Hour), "Test-noon", "Test-noon");
+
     private readonly string _folder;
     private readonly FakeTokenStore _keyring;
     private readonly bool _isSecondCopy;
@@ -37,7 +46,7 @@ internal sealed class Computer : IDisposable
         _google = google;
         // The server uses the real time, so the clock starts there. It stands still until the test moves it.
         // Whole seconds, because the rows that travel drop what is finer than a microsecond.
-        Clock = new TestClock(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), TestClock.UtcMinus6);
+        Clock = new TestClock(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Zone);
         Start();
     }
 

@@ -124,6 +124,39 @@ public sealed class LocalSyncStoreTests : TempDatabase
     }
 
     [Fact]
+    public void A_section_goes_before_the_items_and_a_deleted_section_after_them_however_the_pushes_are_cut()
+    {
+        var store = Load();
+        store.Sync.Claim(Ana, null);
+        var work = store.Checklist.AddSection("Work");
+        var items = Enumerable.Range(0, 5).Select(i => store.Checklist.AddOneOffItem(store.Checklist.Today, work.Id, $"Item {i}").Id).ToList();
+        store.Save();
+        store.Sync.MarkSent(Ana, store.Sync.NextPush(Ana)!.Rows);
+
+        // One save: a new section takes the items, and Work is deleted.
+        Clock.Advance(TimeSpan.FromMinutes(1));
+        var inbox = store.Checklist.ReplaceSection(work.Id, "Inbox");
+        store.Save();
+        // Later changes do not go behind the deletion: one of the moved items is checked, and another section is added.
+        Clock.Advance(TimeSpan.FromMinutes(1));
+        store.Checklist.SetDone(store.Checklist.Today, ItemKind.OneOff, items[2], done: true);
+        var later = store.Checklist.AddSection("Later");
+        store.Save();
+
+        List<Guid> sent = [];
+        while (store.Sync.NextPush(Ana, maxRows: 3) is { } batch)
+        {
+            sent.AddRange(batch.Rows.Select(r => r.Id));
+            store.Sync.MarkSent(Ana, batch.Rows);
+        }
+
+        Assert.Equal([inbox.Id, later.Id], sent[..2]);
+        Assert.Equal(items.Order(), sent[2..^1].Order());
+        // The item that changed last is the last of the items, and still before the deletion.
+        Assert.Equal([items[2], work.Id], sent[^2..]);
+    }
+
+    [Fact]
     public void A_refused_row_waits_for_a_change_or_a_retry()
     {
         var store = Load();
