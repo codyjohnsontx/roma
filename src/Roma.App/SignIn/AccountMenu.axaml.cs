@@ -55,7 +55,7 @@ public partial class AccountMenu : UserControl
     private void OnOpened(object? sender, EventArgs e) =>
         (_account!.IsSignedOut ? SignIn : _account.Sync is { CanTryAgain: true } ? TryAgain : SignOut).Focus(MainView.FocusMethod(this));
 
-    // The notice in the list takes over from here, so the menu gets out of the way.
+    // The notice below the list takes over from here, so the menu gets out of the way.
     private async void OnSignIn(object? sender, RoutedEventArgs e)
     {
         Open.Flyout!.Hide();

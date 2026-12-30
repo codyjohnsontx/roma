@@ -113,6 +113,8 @@
   <Thickness x:Key="RomaMenuPadding">12</Thickness>
   <Thickness x:Key="RomaPagePadding">16,20,16,32</Thickness>
   <Thickness x:Key="RomaSaveErrorPadding">16,10</Thickness>
+  <!-- A message below the list: in line with the column, and clear of the list above it and of what is below it -->
+  <Thickness x:Key="RomaNoticeMargin">16,10,16,10</Thickness>
   <x:Double x:Key="RomaSectionGap">14</x:Double>
   <Thickness x:Key="RomaHeaderPadding">6,6,8,6</Thickness>
   <!-- A section header that is only text, as in the past days -->

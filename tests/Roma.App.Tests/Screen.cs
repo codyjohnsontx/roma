@@ -178,6 +178,22 @@ internal sealed class Screen(Window window)
         Settle();
     }
 
+    /// <summary>The middle of a control, as a place in the window, wherever the list is scrolled to.</summary>
+    public Point Middle(Control control)
+    {
+        Settle();
+        return control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)!.Value;
+    }
+
+    /// <summary>Clicks a place in the window with the mouse, whatever is there now, as a person does who aimed a moment ago.</summary>
+    public void ClickAt(Point place)
+    {
+        Window.MouseMove(place);
+        Window.MouseDown(place, MouseButton.Left);
+        Window.MouseUp(place, MouseButton.Left);
+        Settle();
+    }
+
     /// <summary>Clicks into a text box and types.</summary>
     public void Type(string textBoxName, string text)
     {

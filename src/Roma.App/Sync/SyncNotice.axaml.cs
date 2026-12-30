@@ -6,7 +6,7 @@ using Roma.App.SignIn;
 
 namespace Roma.App.Sync;
 
-/// <summary>The box under the day list's header for what the person should know or decide about sync.</summary>
+/// <summary>The box below the day list for what the person should know or decide about sync.</summary>
 public partial class SyncNotice : UserControl
 {
     private Syncer? _sync;
