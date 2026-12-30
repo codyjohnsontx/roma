@@ -567,7 +567,11 @@ public sealed class Syncer : ObservableObject
                 try
                 {
                     (page, var sentAt) = await Ask(accountId, token => _server.Pull(token, list.Since, cancel), cancel);
-                    CompareClock(sentAt);
+                    // The person may have signed out in the instant after the answer came. Then nothing is said.
+                    if (!cancel.IsCancellationRequested)
+                    {
+                        CompareClock(sentAt);
+                    }
                 }
                 catch (SyncRefusedException e) when (e.Error.Error == SyncErrors.UnknownVersion && !hasStartedOver)
                 {

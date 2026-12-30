@@ -37,6 +37,9 @@ public sealed class ClockBehindTests : ScreenTest
     private readonly List<string> _said = [];
     private Account? _account;
 
+    /// <summary>What stands between the app and the server, when a test puts something there.</summary>
+    private HttpMessageHandler? _wire;
+
     /// <summary>How far the computer's clock is behind the server's, which is right.</summary>
     private TimeSpan _behind;
 
@@ -50,7 +53,7 @@ public sealed class ClockBehindTests : ScreenTest
     {
         _behind = behind;
         _server.Date ??= ServerTime;
-        MakeAccount = _ => _account = new Account(new SignInServer(FakeServer.Address, _server), _store, Clock, _server.Browser);
+        MakeAccount = _ => _account = new Account(new SignInServer(FakeServer.Address, _wire ?? _server), _store, Clock, _server.Browser);
         Seed(list =>
         {
             var work = list.AddSection("Work").Id;
@@ -371,6 +374,61 @@ public sealed class ClockBehindTests : ScreenTest
         await _account.SignIn();
         await Until(screen, () => Sync.Status == SyncStatus.Synced);
         Assert.Contains(Message, screen.Texts);
+    }
+
+    [AvaloniaFact]
+    public async Task A_sign_out_in_the_instant_after_an_answer_came_leaves_no_message()
+    {
+        var door = new Doorstep(_server);
+        _wire = door;
+        var screen = await SignedIn();
+        _behind = TimeSpan.FromHours(2);
+        door.Hold = new TaskCompletionSource();
+        var sync = Sync.SyncNow();
+        await Until(screen, () => door.Held > 0);
+
+        // The person signs out. The keyring has let go of the sign-in, and the rest of the sign-out waits for the screen's thread.
+        var signOut = _account!.SignOut();
+        Assert.True(SpinWait.SpinUntil(() => _store.Text is null, TimeSpan.FromSeconds(10)));
+        Thread.Sleep(100);
+        // Only then is the answer all there, so the app looks at it after the sign-out.
+        door.Hold.SetResult();
+        Thread.Sleep(100);
+        await signOut;
+        await sync;
+        screen.Settle();
+
+        Assert.False(_account.IsSignedIn);
+        Assert.Null(Sync.Notice);
+        Assert.DoesNotContain(Message, screen.Texts);
+        Assert.Empty(_said);
+    }
+
+    /// <summary>
+    /// Holds an answer to a request for new rows at the last step before the app looks at it: the server has answered,
+    /// with its time on the answer, and nothing can take the answer back.
+    /// </summary>
+    private sealed class Doorstep(HttpMessageHandler server) : DelegatingHandler(server)
+    {
+        private int _held;
+
+        public TaskCompletionSource? Hold { get; set; }
+
+        /// <summary>How many answers have waited here.</summary>
+        public int Held => _held;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            var reply = await base.SendAsync(request, cancel);
+            if (request.RequestUri!.AbsolutePath == "/sync/pull" && Hold is { } hold)
+            {
+                Interlocked.Increment(ref _held);
+                // Not back on the screen's thread: the answer is ready whatever that thread does meanwhile.
+                await hold.Task.ConfigureAwait(false);
+            }
+
+            return reply;
+        }
     }
 
     [AvaloniaFact]
