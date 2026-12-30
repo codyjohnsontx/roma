@@ -39,15 +39,21 @@ public sealed class SyncServer(HttpClient http)
         }
     }
 
+    /// <summary>
+    /// Fetches a page of rows. With it comes the time on the server's clock when it sent the answer, from the answer's Date header,
+    /// or null when the answer has none that can be read.
+    /// </summary>
     /// <exception cref="SyncUnreachableException">The server could not be asked.</exception>
     /// <exception cref="SyncUnauthorizedException">The access token is not accepted.</exception>
     /// <exception cref="SyncRefusedException">The server refused the request.</exception>
-    public async Task<PullReply> Pull(string token, long since, CancellationToken cancel)
+    public async Task<(PullReply Page, DateTimeOffset? SentAt)> Pull(string token, long since, CancellationToken cancel)
     {
         using var reply = await Send(token, new HttpRequestMessage(HttpMethod.Get, string.Create(null, $"sync/pull?since={since}")), cancel);
         try
         {
-            return JsonSerializer.Deserialize<PullReply>(await reply.Content.ReadAsByteArrayAsync(CancellationToken.None), SyncJson.Options) ?? throw new JsonException();
+            var page = JsonSerializer.Deserialize<PullReply>(await reply.Content.ReadAsByteArrayAsync(CancellationToken.None), SyncJson.Options) ?? throw new JsonException();
+            // Only now is the answer known to be from Roma's server and not from something in front of it.
+            return (page, reply.Headers.Date);
         }
         catch (JsonException e)
         {

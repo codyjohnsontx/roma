@@ -20,6 +20,13 @@ internal sealed class Wire(HttpMessageHandler server) : DelegatingHandler(server
     /// </summary>
     public Func<string, string, Task<HttpResponseMessage?>>? Before { get; set; }
 
+    /// <summary>
+    /// The server's answers carry its time in the Date header, as they do from the real server: the web server it runs on
+    /// stamps every answer, and the server in this process runs without it. The server's clock is the real time.
+    /// Off unless a test sets it, so that the tests that set a clock back for another reason stay about that reason.
+    /// </summary>
+    public bool TellsTime { get; set; }
+
     /// <summary>The path of each request, in order, with the pushed bodies.</summary>
     public List<(string Path, string Body)> Requests { get; } = [];
 
@@ -52,6 +59,12 @@ internal sealed class Wire(HttpMessageHandler server) : DelegatingHandler(server
         }
 
         var reply = await base.SendAsync(request, cancel);
+        if (TellsTime)
+        {
+            // In whole seconds, as the header is written.
+            reply.Headers.Date ??= DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        }
+
         if (LoseReply == path)
         {
             LoseReply = null;
