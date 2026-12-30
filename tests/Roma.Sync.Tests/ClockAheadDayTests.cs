@@ -24,7 +24,7 @@ public sealed class ClockAheadDayTests : SyncTest
     {
         var (mac, windows) = await TwoComputers();
         var (today, date) = (Today(windows), mac.Screen.Date);
-        mac.Pass(AcrossFourAm);
+        await Passes(mac, AcrossFourAm);
         Assert.Equal(today.AddDays(1), Today(mac));
         mac.AddItem("Work", "Call the bank");
         mac.AddItem("Work", "Stretch", everyDay: true);
@@ -54,10 +54,12 @@ public sealed class ClockAheadDayTests : SyncTest
         mac.AddItem("Work", "Renew passport");
         mac.Sql($"UPDATE OneOffItem SET Day = '{nextWeek:yyyy-MM-dd}'");
         mac.Start();
-        mac.Pass(AcrossFourAm);
+        await Passes(mac, AcrossFourAm);
         mac.AddItem("Work", "Water the plants", everyDay: true);
         mac.Sql($"UPDATE RoutineItem SET StartsOn = '{nextWeek:yyyy-MM-dd}'");
         mac.Start();
+        // The app syncs when it opens. That sync is over before the person goes on, for the reason Passes gives.
+        await mac.TriesToSync();
         mac.AddItem("Work", "Call the bank");
         Assert.Equal(SyncStatus.WrongClock, await mac.TriesToSync());
 
@@ -78,7 +80,7 @@ public sealed class ClockAheadDayTests : SyncTest
     {
         var (mac, windows) = await TwoComputers();
         var today = Today(windows);
-        mac.Pass(SameSideOfFourAm);
+        await Passes(mac, SameSideOfFourAm);
         Assert.Equal(today, Today(mac));
         mac.AddItem("Work", "Call the bank");
         mac.AddItem("Work", "Stretch", everyDay: true);
@@ -102,7 +104,7 @@ public sealed class ClockAheadDayTests : SyncTest
         var (mac, windows) = await TwoComputers();
         var today = Today(windows);
         var lead = TimeSpan.FromDays(3);
-        mac.Pass(lead);
+        await Passes(mac, lead);
         Assert.Equal(today.AddDays(3), Today(mac));
         mac.AddItem("Work", "Call the bank");
         mac.AddItem("Work", "Stretch", everyDay: true);
@@ -119,7 +121,7 @@ public sealed class ClockAheadDayTests : SyncTest
     public async Task Syncing_again_after_the_correction_changes_nothing_more()
     {
         var (mac, windows) = await TwoComputers();
-        mac.Pass(AcrossFourAm);
+        await Passes(mac, AcrossFourAm);
         mac.AddItem("Work", "Call the bank");
         mac.AddItem("Work", "Stretch", everyDay: true);
         mac.Check("Stretch");
@@ -148,7 +150,7 @@ public sealed class ClockAheadDayTests : SyncTest
         var today = Today(windows);
         // Windows is offline from before the clock goes wrong until after it is right again.
         windows.Wire.IsCut = true;
-        mac.Pass(AcrossFourAm);
+        await Passes(mac, AcrossFourAm);
         mac.AddItem("Work", "Call the bank");
         mac.AddItem("Work", "Stretch", everyDay: true);
         mac.Check("Stretch");
@@ -174,7 +176,7 @@ public sealed class ClockAheadDayTests : SyncTest
     {
         var (mac, windows) = await TwoComputers();
         var today = Today(windows);
-        mac.Pass(AcrossFourAm);
+        await Passes(mac, AcrossFourAm);
         mac.AddItem("Work", "Call the bank");
         mac.AddItem("Work", "Stretch", everyDay: true);
         mac.AddItem("Work", "Walk", everyDay: true);
@@ -206,11 +208,11 @@ public sealed class ClockAheadDayTests : SyncTest
     {
         var (mac, windows) = await TwoComputers();
         var today = Today(windows);
-        mac.Pass(AcrossFourAm);
+        await Passes(mac, AcrossFourAm);
         mac.AddItem("Work", "Write report");
         // A timer that runs to its end checks its item off, for the day it was started on.
         mac.StartTimer("Write report", minutes: 3);
-        mac.Pass(TimeSpan.FromMinutes(3));
+        await Passes(mac, TimeSpan.FromMinutes(3));
         Assert.Equal(["[x] Write report"], mac.Screen.Items("Work"));
         mac.AddSection("Home");
         mac.DeleteSection("Work", moveItemsTo: "Home");
@@ -225,7 +227,7 @@ public sealed class ClockAheadDayTests : SyncTest
         Assert.Equal((today, 180), (entry.Day, entry.Seconds));
         Assert.Equal(TimerRunState.Finished, Assert.Single(windows.Timers()).State);
         // The time is on today's list and not on tomorrow's.
-        mac.Pass(TimeSpan.FromDays(1));
+        await Passes(mac, TimeSpan.FromDays(1));
         mac.Screen.Click("Past days");
         Assert.EndsWith("1 of 1 done · 3m logged", mac.Screen.PastDays[0]);
     }
@@ -247,7 +249,7 @@ public sealed class ClockAheadDayTests : SyncTest
         Assert.Equal("Stretch | Countdown | 02:00", mac.Screen.TimerBar);
         // The app that was open all along has not written its old start time back.
         Assert.Equal(correctedAt, Assert.Single(mac.Timers()).StartedAtUtc);
-        mac.Pass(TimeSpan.FromMinutes(finishes ? 2 : 1));
+        await Passes(mac, TimeSpan.FromMinutes(finishes ? 2 : 1));
         if (!finishes)
         {
             mac.Screen.Click("Stop the timer");
@@ -301,14 +303,27 @@ public sealed class ClockAheadDayTests : SyncTest
     /// <summary>Adds an every-day item while the clock is ahead, runs its timer of 3 minutes for one minute and pauses it.</summary>
     private static async Task PauseATimerWhileAhead(Computer computer)
     {
-        computer.Pass(AcrossFourAm);
+        await Passes(computer, AcrossFourAm);
         computer.AddItem("Work", "Stretch", everyDay: true);
         computer.StartTimer("Stretch", minutes: 3);
-        computer.Pass(TimeSpan.FromMinutes(1));
+        await Passes(computer, TimeSpan.FromMinutes(1));
         computer.Screen.Click("Pause the timer");
         // The minute is taken off again, so that setting the clock back by the lead makes it right.
         computer.Clock.Advance(TimeSpan.FromMinutes(-1));
         Assert.Equal(SyncStatus.WrongClock, await computer.TriesToSync());
+    }
+
+    /// <summary>
+    /// Moves the clock on while the app runs, and lets the sync that the app then starts by itself come to its end,
+    /// whatever its answer. The app syncs at once when its clock jumps, and a few seconds after a change. A sync that
+    /// is refused shows its notice above the list, which moves every row down, and a click made at that moment lands
+    /// where the row was. The app does that on any day, and these tests are not about it, so the person here waits
+    /// until the sync is over before clicking.
+    /// </summary>
+    private static async Task Passes(Computer computer, TimeSpan time)
+    {
+        computer.Pass(time);
+        await computer.TriesToSync();
     }
 
     private static DateOnly Today(Computer computer) => new DayClock(computer.Clock).Today;
