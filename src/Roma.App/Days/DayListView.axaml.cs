@@ -69,6 +69,13 @@ public partial class DayListView : UserControl
         }
     }
 
+    // The messages below the list take at most half of the room, however long they are and however small the window is.
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        Notices.MaxHeight = e.NewSize.Height / 2;
+    }
+
     // Coming back to the window is a good moment to notice that a new day has started or a timer has ended.
     private void OnWindowActivated(object? sender, EventArgs e) => (DataContext as DayListViewModel)?.CatchUp();
 

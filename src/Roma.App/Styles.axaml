@@ -76,6 +76,11 @@
   <Style Selector="Border.notice.news">
     <Setter Property="BorderBrush" Value="{DynamicResource RomaLineBrush}" />
   </Style>
+  <!-- What stays below the list while the list scrolls. The line shows where the list ends. -->
+  <Style Selector="Border.footer">
+    <Setter Property="BorderBrush" Value="{DynamicResource RomaLineBrush}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
   <Style Selector="Border.row">
     <Setter Property="BorderBrush" Value="{DynamicResource RomaRowLineBrush}" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />

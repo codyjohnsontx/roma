@@ -7,7 +7,7 @@ using Avalonia.Threading;
 namespace Roma.App.SignIn;
 
 /// <summary>
-/// The box under the day list's header while a sign-in waits for the browser, or when one failed or ended.
+/// The box below the day list while a sign-in waits for the browser, or when one failed or ended.
 /// It is part of the page, because a menu closes when the person goes to their browser.
 /// </summary>
 public partial class AccountNotice : UserControl
