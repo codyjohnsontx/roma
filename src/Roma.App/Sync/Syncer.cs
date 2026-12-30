@@ -34,6 +34,12 @@ public sealed class Syncer : ObservableObject
     /// </summary>
     public static readonly TimeSpan Beat = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How far this computer's clock may be behind the server's before the day list says so.
+    /// It is as far as the server lets a clock be ahead before it refuses the changes.
+    /// </summary>
+    public static readonly TimeSpan MaxClockLag = PushRequest.MaxClockLead;
+
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ClockJump = TimeSpan.FromMinutes(1);
 
@@ -60,6 +66,8 @@ public sealed class Syncer : ObservableObject
     private SyncStatus? _trouble;
     private SyncStatus? _closedTrouble;
     private bool _hasStoppedTimer;
+    private bool _isClockBehind;
+    private bool _hasClosedClockBehind;
     private bool _canTryAgain;
 
     public Syncer(Account account, LocalSyncStore store, TimeProvider time)
@@ -130,14 +138,17 @@ public sealed class Syncer : ObservableObject
     /// </summary>
     public string? Notice => OpenTrouble is { } trouble
         ? Explain(trouble)
-        : _hasStoppedTimer
-            ? "Your timer was stopped, because a timer is already running on another of your computers. Its focus time until then is logged."
-            : null;
+        : IsClockBehindOpen
+            ? "This computer's clock is behind, so a change made here can be replaced by an older one from another of your computers. "
+                + "Correct the date and time in the system settings."
+            : _hasStoppedTimer
+                ? "Your timer was stopped, because a timer is already running on another of your computers. Its focus time until then is logged."
+                : null;
 
     public bool HasNotice => Notice is not null;
 
     /// <summary>The notice only tells what happened. Nothing is wrong.</summary>
-    public bool IsNews => HasNotice && OpenTrouble is null;
+    public bool IsNews => HasNotice && OpenTrouble is null && !IsClockBehindOpen;
 
     /// <summary>The notice asks whether the list should go to the account that is signed in now.</summary>
     public bool IsAskingWhoseList => _trouble == SyncStatus.OtherAccount;
@@ -148,6 +159,9 @@ public sealed class Syncer : ObservableObject
 
     /// <summary>What is wrong and has not been closed by the person.</summary>
     private SyncStatus? OpenTrouble => _trouble != _closedTrouble ? _trouble : null;
+
+    /// <summary>The clock is far behind the server's, and the person has not closed the notice about it. Sync goes on all the same.</summary>
+    private bool IsClockBehindOpen => _isClockBehind && !_hasClosedClockBehind;
 
     /// <summary>When the list was last synced with the account that is signed in now, or null.</summary>
     private DateTimeOffset? LastSynced => _list is { } list && list.Id == _account.AccountId ? list.LastSyncedAtUtc : null;
@@ -255,6 +269,10 @@ public sealed class Syncer : ObservableObject
         {
             _closedTrouble = _trouble;
         }
+        else if (IsClockBehindOpen)
+        {
+            _hasClosedClockBehind = true;
+        }
         else
         {
             _hasStoppedTimer = false;
@@ -302,6 +320,8 @@ public sealed class Syncer : ObservableObject
             Stop();
             _list = null;
             _hasStoppedTimer = false;
+            _isClockBehind = false;
+            _hasClosedClockBehind = false;
             _closedTrouble = null;
             SetTrouble(null);
             CanTryAgain = false;
@@ -546,7 +566,8 @@ public sealed class Syncer : ObservableObject
                 PullReply page;
                 try
                 {
-                    page = await Ask(accountId, token => _server.Pull(token, list.Since, cancel), cancel);
+                    (page, var sentAt) = await Ask(accountId, token => _server.Pull(token, list.Since, cancel), cancel);
+                    CompareClock(sentAt);
                 }
                 catch (SyncRefusedException e) when (e.Error.Error == SyncErrors.UnknownVersion && !hasStartedOver)
                 {
@@ -587,6 +608,26 @@ public sealed class Syncer : ObservableObject
     }
 
     private void ShowPulled() => _isScreenBehind = Screen?.ShowPulled() != true;
+
+    /// <summary>
+    /// Compares this computer's clock, read now, with the time the server put on an answer that has just come.
+    /// The server wrote that time before the answer got here, so a slow answer, or a computer that slept before it read the answer,
+    /// makes the clock look less far behind and never further. An answer without a time says nothing, so nothing is shown then.
+    /// The notice only informs: no change time and no day is touched, and sync goes on.
+    /// </summary>
+    private void CompareClock(DateTimeOffset? sentAt)
+    {
+        var isBehind = sentAt - _time.GetUtcNow() > MaxClockLag;
+        if (isBehind == _isClockBehind)
+        {
+            return;
+        }
+
+        _isClockBehind = isBehind;
+        // Closed is for this time only: once the clock was right, a clock that is behind again is said again.
+        _hasClosedClockBehind = false;
+        NoticeChanged();
+    }
 
     /// <summary>Sends one request with an access token for this account, and with a new one when the server does not accept it.</summary>
     private Task<T> Ask<T>(string accountId, Func<string, Task<T>> send, CancellationToken cancel) => Waiting(async () =>

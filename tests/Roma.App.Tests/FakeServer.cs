@@ -44,6 +44,12 @@ internal sealed class FakeServer : HttpMessageHandler
     /// <summary>When set, answers a path with this instead.</summary>
     public Dictionary<string, (HttpStatusCode Status, string Body)> Answers { get; } = [];
 
+    /// <summary>
+    /// The Date header of each answer, as a real server stamps it with its own time. Null, or a null result, leaves the header out.
+    /// It is read when the server answers, after any wait a test has set.
+    /// </summary>
+    public Func<string?>? Date { get; set; }
+
     /// <summary>When set, requests to the token route wait for it.</summary>
     public TaskCompletionSource? Hold { get; set; }
 
@@ -118,9 +124,19 @@ internal sealed class FakeServer : HttpMessageHandler
             "/sync/pull" => (HttpStatusCode.OK, """{"rows":[],"serverVersion":0,"hasMore":false}"""),
             _ => (HttpStatusCode.NotFound, ""),
         };
-        return LoseReply.Contains(path)
-            ? throw new HttpRequestException(HttpRequestError.ResponseEnded, "The response ended prematurely.")
-            : new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        if (LoseReply.Contains(path))
+        {
+            throw new HttpRequestException(HttpRequestError.ResponseEnded, "The response ended prematurely.");
+        }
+
+        var reply = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        if (Date?.Invoke() is { } date)
+        {
+            // Without validation, so that a test can send a time that no server should.
+            reply.Headers.TryAddWithoutValidation("Date", date);
+        }
+
+        return reply;
     }
 
     private (HttpStatusCode Status, string Body) Token(string? client, string? grant, System.Collections.Specialized.NameValueCollection form)
