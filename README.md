@@ -182,7 +182,7 @@ A refused request changes nothing. The reply is `{"error": ..., "message": ...}`
 | 400 `malformed`, `invalid_value` | The request or a value does not fit. | Do not repeat it. Keep the changes, log the message and show that sync has a problem. |
 | 400 `unknown_field` | The server does not know a table or field, so the app is newer than the server. | Keep the changes and try again after the server is updated. |
 | 413 `too_large` | More than 500 rows or 1 MiB. | Send the rows in smaller pushes, in the same order. |
-| 409 `clock_ahead` | A change time is more than 5 minutes ahead of the server's clock. | Ask the person to correct the computer's clock, then give the unsent changes the current time, push again and pull from 0. |
+| 409 `clock_ahead` | A change time is more than 5 minutes ahead of the server's clock. | Ask the person to correct the computer's clock. Then give the unsent changes the current time, move the items that the wrong clock dated after today to today, with their checks and logged time, push again and pull from 0. Items move back to today only then, after the server has refused changes because the clock was ahead. With nobody signed in, or while offline, such an item shows when its day comes. |
 | 409 `timer_running` | Another timer is running. | Stop the timer that the push held, unless it has stopped since, as usual, which logs its time. Then push again and pull. |
 | 409 `other_device` | A timer or time entry of another device. | Leave that row out. Only its own device sends it. |
 | 409 `unknown_version` | `since` is higher than any version of this account, so it does not belong to it. A lower number from another account is not noticed. | Pull from 0, then push everything. |

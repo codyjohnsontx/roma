@@ -210,6 +210,22 @@ internal sealed class Computer : IDisposable
     /// <summary>Every row in the database file as the server would see it, by id, with each field's value, time and device.</summary>
     public SortedDictionary<Guid, string> Rows()
     {
+        // A row's own text has times in it, written in the language of the thread, and opening the app sets that
+        // language. It is fixed while the rows are read, so that a row reads the same before and after a restart.
+        var language = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            return RowsAsText();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = language;
+        }
+    }
+
+    private SortedDictionary<Guid, string> RowsAsText()
+    {
         using var context = Database.CreateContext();
         var rows = new SortedDictionary<Guid, string>();
         Add(context.Sections, r => r.Id);
