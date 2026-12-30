@@ -79,7 +79,13 @@ public sealed class OwnTextLibraryTests : IDisposable
         var real = OwnTextLibrary.LoadFirst();
         Assert.NotNull(real);
 
-        Assert.Equal(real, OwnTextLibrary.LoadFirst([_folder, Path.GetDirectoryName(real)!, AppContext.BaseDirectory]));
+        var realFolder = Path.GetDirectoryName(real)!;
+        var copy = Path.Combine(_folder, "libHarfBuzzSharp.so");
+        File.Copy(real, copy);
+        var empty = Directory.CreateDirectory(Path.Combine(_folder, "empty")).FullName;
+
+        Assert.Equal(real, OwnTextLibrary.LoadFirst([empty, realFolder, _folder]));
+        Assert.Equal(copy, OwnTextLibrary.LoadFirst([empty, _folder, realFolder]));
     }
 
     private sealed class Lines : TraceListener

@@ -16,7 +16,8 @@ namespace Roma.Desktop;
 /// <para>
 /// Loading the app's copy here with every call bound at once (RTLD_NOW), while it is the only copy in the process,
 /// keeps those calls in the app's copy. The runtime's own later load of the same file changes nothing about that.
-/// Needed until HarfBuzzSharp is 14.4 or newer: https://github.com/dotnet/SkiaSharp/pull/5352
+/// Needed until Avalonia brings HarfBuzzSharp 14.4.0.100 or newer (14.4.0 to 14.4.0.4 do not have the fix); no
+/// Avalonia version up to 12.2.2 does: https://github.com/dotnet/SkiaSharp/pull/5352
 /// </para>
 /// </summary>
 internal static class OwnTextLibrary
