@@ -57,14 +57,13 @@ internal static class OwnTextLibrary
     }
 
     /// <summary>
-    /// Where the runtime itself looks for the file, in its order, so that both load the same one: the app's own
-    /// folder (a published app keeps it there), then the folders of the native files the app was built with
-    /// (runtimes/linux-x64/native and the like in a build output).
+    /// The folders the runtime itself searches first for a native file, in its order, so that both load the same one.
+    /// They are the folders of the native files the app was built with: the app's own folder when it is published,
+    /// runtimes/linux-x64/native and the like in a build output.
     /// </summary>
-    internal static IEnumerable<string> Folders() =>
+    private static IEnumerable<string> Folders() =>
         ((AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string) ?? "")
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Prepend(AppContext.BaseDirectory);
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
 
     // dlopen is in the C library itself since glibc 2.34, which every Linux with FreeType 2.14 has.
     [DllImport("libc.so.6")]

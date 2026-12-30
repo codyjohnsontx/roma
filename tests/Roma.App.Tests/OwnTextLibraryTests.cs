@@ -54,13 +54,6 @@ public sealed class OwnTextLibraryTests : IDisposable
     }
 
     [Fact]
-    public void The_file_is_looked_for_where_the_runtime_itself_looks_for_it()
-    {
-        // The app's own folder comes first: a published app keeps the library there, and the runtime tries it first too.
-        Assert.Equal(AppContext.BaseDirectory, OwnTextLibrary.Folders().First());
-    }
-
-    [Fact]
     public void A_missing_file_loads_nothing_and_stops_nothing()
     {
         Assert.Null(OwnTextLibrary.LoadFirst([_folder, Path.Combine(_folder, "not there")]));
