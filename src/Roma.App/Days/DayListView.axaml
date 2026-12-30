@@ -203,6 +203,8 @@
     <!--
       What the person should know about the sign-in and about sync. The messages come and go by themselves,
       so they have a place of their own below the list: there they move no row and cover none.
+      The one exception: when the list was scrolled to its end while a message shows, or needs scrolling only
+      because of the message, its last rows move down when the message goes.
       A long message in a small window scrolls here, so that the list keeps its share of the room.
     -->
     <Border Grid.Row="1" Name="Notices" Classes="footer">

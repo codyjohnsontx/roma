@@ -19,6 +19,8 @@ namespace Roma.App.Tests;
 /// <summary>
 /// The messages about the sign-in and about sync come and go by themselves, so they must not move anything
 /// a person may be about to click: a row keeps its place while a message appears, while it is there and after it goes.
+/// The one exception is a list that was scrolled to its end while a message shows, or that needs scrolling only because of the message:
+/// its last rows move down when the message goes.
 /// They are below the list and above the timer bar, and cover neither.
 /// </summary>
 public sealed class NoticePlaceTests : ScreenTest
@@ -216,6 +218,34 @@ public sealed class NoticePlaceTests : ScreenTest
 
         await ClockMessageGoes(screen);
         Assert.Equal(before, Places(screen));
+    }
+
+    [AvaloniaFact]
+    public async Task A_list_scrolled_to_its_end_under_a_message_moves_down_by_the_height_of_the_message_when_it_goes()
+    {
+        var screen = await SignedIn(360, 400);
+        screen.Click<CheckBox>("Practice guitar");
+        await ClockMessageAppears(screen);
+        var (list, notices, _) = Parts(screen);
+        list.Offset = new Vector(0, list.ScrollBarMaximum.Y);
+        var before = Places(screen);
+        var height = Area(screen, notices).Height;
+        Assert.True(height > 0 && list.Offset.Y > height, $"The list is scrolled by {list.Offset.Y} and the message has {height}.");
+
+        await ClockMessageGoes(screen);
+        var after = Places(screen);
+        Assert.Equal(before.Keys, after.Keys);
+        Assert.All(before, row =>
+        {
+            Assert.Equal(row.Value.X, after[row.Key].X, 0.5);
+            Assert.Equal(row.Value.Y + height, after[row.Key].Y, 0.5);
+        });
+
+        // The last row is still in view and can be clicked where it is now.
+        var last = screen.Middle(screen.CheckBox("Book the dentist"));
+        Assert.True(Area(screen, list).Contains(last), $"The last row at {last} is outside the list at {Area(screen, list)}.");
+        screen.ClickAt(last);
+        Assert.Equal("[x] Book the dentist", screen.Items("Home")[^1]);
     }
 
     [AvaloniaFact]
